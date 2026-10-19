@@ -170,7 +170,7 @@ export default function CobranzasPage() {
                     <div><h3 className="font-bold text-slate-950">Validación de cobranzas</h3><p className="mt-1 text-xs text-slate-500">{filteredCollections.length} resultados visibles</p></div>
                     <label className="block">
                         <span className="sr-only">Filtrar cobranzas por estado</span>
-                        <select aria-label="Filtrar cobranzas por estado" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"><option>Todos</option><option>Pendiente de validación</option><option>Validada</option><option>Parcial</option><option>Con saldo a favor</option><option>No identificada</option><option>Rechazada</option></select>
+                        <select aria-label="Filtrar cobranzas por estado" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"><option>Todos</option><option>Pendiente de validación</option><option>Validada</option><option>Parcial</option><option>Con saldo a favor</option><option>No identificada</option><option>Rechazada</option><option>Anulada</option></select>
                     </label>
                 </div>
                 {isLoading ? <div className="px-6 py-16 text-center text-sm text-slate-500">Cargando cobranzas...</div> : <CobranzaTable collections={filteredCollections} onValidate={setSelectedCollection} />}
