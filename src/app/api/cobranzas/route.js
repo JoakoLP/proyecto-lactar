@@ -1,5 +1,6 @@
 import { supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
+import { addCobranzaBalances } from '@/utils/cobranzaBalances';
 import { validateCobranzaPayload } from '@/utils/cobranzaValidation';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export async function GET() {
 
         if (error) return databaseError('Error al consultar cobranzas', error);
 
-        return apiSuccess(data, 'Cobranzas obtenidas correctamente');
+        return apiSuccess(addCobranzaBalances(data), 'Cobranzas obtenidas correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }
@@ -151,7 +152,21 @@ export async function POST(request) {
         }
         if (error) return databaseError('No se pudo registrar la cobranza', error);
 
-        return apiSuccess(data, 'Cobranza registrada exitosamente', 201);
+        if (data.idVenta === null) {
+            return apiSuccess(addCobranzaBalances([data])[0], 'Cobranza registrada exitosamente', 201);
+        }
+
+        const { data: saleCollections, error: saleCollectionsError } = await supabase
+            .from('cobranza')
+            .select(collectionFields)
+            .eq('idVenta', data.idVenta);
+        if (saleCollectionsError) {
+            return databaseError('Error al calcular los saldos de la factura', saleCollectionsError);
+        }
+
+        const createdWithBalances = addCobranzaBalances(saleCollections)
+            .find((collection) => collection.idCobranza === data.idCobranza);
+        return apiSuccess(createdWithBalances, 'Cobranza registrada exitosamente', 201);
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }

@@ -1,5 +1,6 @@
 import { supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
+import { addCobranzaBalances, settledCobranzaStatuses } from '@/utils/cobranzaBalances';
 import { validateCobranzaValidationPayload } from '@/utils/cobranzaValidation';
 
 export const dynamic = 'force-dynamic';
@@ -21,8 +22,6 @@ const collectionFields = `
     medioPago:medio_pago(idMedioPago, nombre),
     estado:estado_cobranza(idEstadoCobranza, nombre)
 `;
-
-const settledStatuses = ['Validada', 'Parcial', 'Con saldo a favor'];
 
 function parseCobranzaId(value) {
     if (!/^\d+$/.test(value)) return null;
@@ -61,7 +60,20 @@ export async function GET(_request, context) {
         if (error) return databaseError('Error al consultar la cobranza', error);
         if (!data) return apiError('No se encontró la cobranza solicitada.', 404);
 
-        return apiSuccess(data, 'Cobranza obtenida correctamente');
+        if (data.idVenta === null) {
+            return apiSuccess(addCobranzaBalances([data])[0], 'Cobranza obtenida correctamente');
+        }
+
+        const { data: saleCollections, error: saleCollectionsError } = await supabase
+            .from('cobranza')
+            .select(collectionFields)
+            .eq('idVenta', data.idVenta);
+        if (saleCollectionsError) {
+            return databaseError('Error al consultar las cobranzas de la factura', saleCollectionsError);
+        }
+
+        const withBalances = addCobranzaBalances(saleCollections);
+        return apiSuccess(withBalances.find((collection) => collection.idCobranza === idCobranza), 'Cobranza obtenida correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }
@@ -109,11 +121,11 @@ export async function PUT(request, context) {
         const { data: statuses, error: statusError } = await supabase
             .from('estado_cobranza')
             .select('idEstadoCobranza, nombre')
-            .in('nombre', settledStatuses);
+            .in('nombre', settledCobranzaStatuses);
         if (statusError) return apiError('Error al consultar los estados de cobranza', 500, statusError.message);
 
         const statusIds = Object.fromEntries(statuses.map((status) => [status.nombre, status.idEstadoCobranza]));
-        const missingStatuses = settledStatuses.filter((status) => !statusIds[status]);
+        const missingStatuses = settledCobranzaStatuses.filter((status) => !statusIds[status]);
         if (missingStatuses.length > 0) {
             return apiError('Faltan estados de conciliación en el catálogo de cobranzas.', 500, missingStatuses);
         }
@@ -123,7 +135,7 @@ export async function PUT(request, context) {
             .select('montoValidado, idEstadoCobranza')
             .eq('idVenta', collection.idVenta)
             .neq('idCobranza', idCobranza)
-            .in('idEstadoCobranza', settledStatuses.map((status) => statusIds[status]));
+            .in('idEstadoCobranza', settledCobranzaStatuses.map((status) => statusIds[status]));
         if (settlementsError) {
             return databaseError('Error al calcular el saldo pendiente de la factura', settlementsError);
         }
@@ -153,7 +165,17 @@ export async function PUT(request, context) {
         if (error) return databaseError('No se pudo validar la cobranza', error);
         if (!data) return apiError('No se encontró la cobranza solicitada.', 404);
 
-        return apiSuccess(data, 'Cobranza conciliada correctamente');
+        const { data: saleCollections, error: saleCollectionsError } = await supabase
+            .from('cobranza')
+            .select(collectionFields)
+            .eq('idVenta', collection.idVenta);
+        if (saleCollectionsError) {
+            return databaseError('Error al calcular los saldos actualizados de la factura', saleCollectionsError);
+        }
+
+        const updatedWithBalances = addCobranzaBalances(saleCollections)
+            .find((item) => item.idCobranza === idCobranza);
+        return apiSuccess(updatedWithBalances, 'Cobranza conciliada correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }
