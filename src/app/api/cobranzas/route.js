@@ -1,0 +1,158 @@
+import { supabase } from '@/services/supabase';
+import { apiError, apiSuccess } from '@/utils/apiResponse';
+import { validateCobranzaPayload } from '@/utils/cobranzaValidation';
+
+export const dynamic = 'force-dynamic';
+
+const collectionFields = `
+    idCobranza,
+    fecha,
+    monto,
+    montoInformado,
+    montoValidado,
+    observaciones,
+    idCliente,
+    idVenta,
+    idMedioPago,
+    idEstadoCobranza,
+    idUsuario,
+    cliente:cliente(idCliente, razonSocial),
+    venta:venta(idVenta, numeroFactura, total),
+    medioPago:medio_pago(idMedioPago, nombre),
+    estado:estado_cobranza(idEstadoCobranza, nombre)
+`;
+
+function databaseError(message, error) {
+    if (error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST200') {
+        return apiError(
+            'El esquema de cobranzas está desactualizado. Verificá que la tabla incluya las columnas definidas en docs/database/schema.sql.',
+            503
+        );
+    }
+    return apiError(message, 500, error.message);
+}
+
+async function getSale({ idVenta, numeroFactura }) {
+    let query = supabase
+        .from('venta')
+        .select('idVenta, numeroFactura, idPedido');
+
+    query = idVenta !== undefined
+        ? query.eq('idVenta', idVenta)
+        : query.eq('numeroFactura', numeroFactura);
+
+    return query.maybeSingle();
+}
+
+async function getSaleClient(idPedido) {
+    if (idPedido === null) return { data: null, error: null };
+    return supabase
+        .from('pedido')
+        .select('idCliente')
+        .eq('idPedido', idPedido)
+        .maybeSingle();
+}
+
+export async function GET() {
+    try {
+        const { data, error } = await supabase
+            .from('cobranza')
+            .select(collectionFields)
+            .order('fecha', { ascending: false })
+            .order('idCobranza', { ascending: false });
+
+        if (error) return databaseError('Error al consultar cobranzas', error);
+
+        return apiSuccess(data, 'Cobranzas obtenidas correctamente');
+    } catch (error) {
+        return apiError('Error interno en el servidor', 500, error.message);
+    }
+}
+
+export async function POST(request) {
+    let payload;
+    try {
+        payload = await request.json();
+    } catch {
+        return apiError('El cuerpo de la solicitud debe ser JSON válido.', 400);
+    }
+
+    const validation = validateCobranzaPayload(payload);
+    if (validation.error) {
+        return apiError(validation.error, 400, validation.details ?? null);
+    }
+
+    const input = validation.data;
+    if (input.idVenta === undefined && input.numeroFactura === undefined && input.idCliente === undefined) {
+        return apiError('Indicá un cliente o una factura asociada a una venta.', 400);
+    }
+
+    try {
+        let idVenta = input.idVenta ?? null;
+        let idCliente = input.idCliente ?? null;
+        let estadoNombre = 'No identificada';
+
+        if (idVenta !== null || input.numeroFactura !== undefined) {
+            const { data: sale, error: saleError } = await getSale(input);
+            if (saleError) {
+                return apiError('Error al consultar la venta asociada', 500, saleError.message);
+            }
+            if (!sale) {
+                return apiError('No se encontró la venta o factura indicada.', 404);
+            }
+
+            const { data: saleClient, error: clientError } = await getSaleClient(sale.idPedido);
+            if (clientError) {
+                return apiError('Error al consultar el cliente de la venta', 500, clientError.message);
+            }
+            if (saleClient && idCliente !== null && idCliente !== saleClient.idCliente) {
+                return apiError('El cliente indicado no coincide con el cliente de la factura.', 400);
+            }
+
+            idVenta = sale.idVenta;
+            idCliente = saleClient?.idCliente ?? idCliente;
+            estadoNombre = 'Pendiente de validación';
+        }
+
+        if (idCliente === null) {
+            return apiError('La cobranza debe estar asociada a un cliente.', 400);
+        }
+
+        const { data: collectionStatus, error: statusError } = await supabase
+            .from('estado_cobranza')
+            .select('idEstadoCobranza')
+            .eq('nombre', estadoNombre)
+            .single();
+        if (statusError) {
+            return apiError('No se encontró el estado de cobranza requerido en el catálogo.', 500, statusError.message);
+        }
+
+        const insertPayload = {
+            ...(input.fecha ? { fecha: input.fecha } : {}),
+            monto: input.montoInformado,
+            montoInformado: input.montoInformado,
+            montoValidado: null,
+            observaciones: input.observaciones,
+            idCliente,
+            idVenta,
+            idMedioPago: input.idMedioPago,
+            idEstadoCobranza: collectionStatus.idEstadoCobranza,
+            idUsuario: input.idUsuario,
+        };
+
+        const { data, error } = await supabase
+            .from('cobranza')
+            .insert(insertPayload)
+            .select(collectionFields)
+            .single();
+
+        if (error?.code === '23503') {
+            return apiError('El cliente, medio de pago, estado, venta o usuario indicado no existe.', 400);
+        }
+        if (error) return databaseError('No se pudo registrar la cobranza', error);
+
+        return apiSuccess(data, 'Cobranza registrada exitosamente', 201);
+    } catch (error) {
+        return apiError('Error interno en el servidor', 500, error.message);
+    }
+}
