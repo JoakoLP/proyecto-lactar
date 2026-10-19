@@ -90,3 +90,23 @@ export function validateCobranzaPayload(payload) {
         },
     };
 }
+
+export function validateCobranzaValidationPayload(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { error: 'El cuerpo de la solicitud debe ser un objeto JSON.' };
+    }
+
+    const unknownFields = Object.keys(payload).filter((field) => field !== 'montoValidado');
+    if (unknownFields.length > 0) {
+        return {
+            error: 'La solicitud contiene campos no permitidos.',
+            details: unknownFields,
+        };
+    }
+
+    if (!validAmount(payload.montoValidado)) {
+        return { error: 'El monto validado debe ser mayor a cero y tener hasta dos decimales.' };
+    }
+
+    return { data: { montoValidado: payload.montoValidado } };
+}
