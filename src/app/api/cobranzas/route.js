@@ -1,9 +1,13 @@
 import { supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
+import { requireAuth } from '@/utils/authServer';
 import { addCobranzaBalances } from '@/utils/cobranzaBalances';
 import { validateCobranzaPayload } from '@/utils/cobranzaValidation';
+import { ROLES } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
+
+const COBRANZAS_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
 
 const collectionFields = `
     idCobranza,
@@ -26,7 +30,7 @@ const collectionFields = `
 function databaseError(message, error) {
     if (error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST200') {
         return apiError(
-            'El esquema de cobranzas está desactualizado. Verificá que la tabla incluya las columnas definidas en docs/database/schema.sql.',
+            'No se pudo acceder a los datos de cobranzas por un problema de configuración. Contactá al equipo técnico.',
             503
         );
     }
@@ -54,7 +58,10 @@ async function getSaleClient(idPedido) {
         .maybeSingle();
 }
 
-export async function GET() {
+export async function GET(request) {
+    const auth = await requireAuth(request, { roles: COBRANZAS_ROLES });
+    if (auth.errorResponse) return auth.errorResponse;
+
     try {
         const { data, error } = await supabase
             .from('cobranza')
@@ -71,6 +78,9 @@ export async function GET() {
 }
 
 export async function POST(request) {
+    const auth = await requireAuth(request, { roles: COBRANZAS_ROLES });
+    if (auth.errorResponse) return auth.errorResponse;
+
     let payload;
     try {
         payload = await request.json();
@@ -138,7 +148,7 @@ export async function POST(request) {
             idVenta,
             idMedioPago: input.idMedioPago,
             idEstadoCobranza: collectionStatus.idEstadoCobranza,
-            idUsuario: input.idUsuario,
+            idUsuario: auth.user.idUsuario,
         };
 
         const { data, error } = await supabase

@@ -51,7 +51,6 @@ export async function createCobranza(cobranza) {
         observaciones: cobranza.observaciones,
         idCliente: Number(cobranza.idCliente),
         idMedioPago: Number(cobranza.idMedioPago),
-        idUsuario: Number(cobranza.idUsuario),
     };
 
     if (cobranza.numeroFactura.trim()) {

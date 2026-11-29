@@ -6,6 +6,8 @@ import ValidarCobranzaForm from '@/components/cobranzas/ValidarCobranzaForm';
 import SummaryCard, { formatCurrency } from '@/components/ui/SummaryCard';
 import { ClockIcon, CheckIcon, WalletIcon, CashIcon, CloseIcon } from '@/components/ui/Icons';
 import { createCobranza, getCatalogosCobranza, getCobranzas, validateCobranza } from '@/services/cobranzas';
+import { getCurrentUser } from '@/services/auth';
+import { ROLES } from '@/utils/permissions';
 
 function today() {
     const date = new Date();
@@ -17,16 +19,16 @@ export default function CobranzasPage() {
     const [collections, setCollections] = useState([]);
     const [clients, setClients] = useState([]);
     const [paymentMethods, setPaymentMethods] = useState([]);
-    const [users, setUsers] = useState([]);
+    const [canValidate, setCanValidate] = useState(false);
     const [filter, setFilter] = useState('Todos');
     const [selectedCollection, setSelectedCollection] = useState(null);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const [importedFileName, setImportedFileName] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [isCatalogLoading, setIsCatalogLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [loadError, setLoadError] = useState('');
     const [catalogError, setCatalogError] = useState('');
+    const [permissionError, setPermissionError] = useState('');
     const [formError, setFormError] = useState('');
     const [refreshKey, setRefreshKey] = useState(0);
     const [newCollection, setNewCollection] = useState({
@@ -35,7 +37,6 @@ export default function CobranzasPage() {
         montoInformado: '',
         fecha: today(),
         idMedioPago: '',
-        idUsuario: '',
         observaciones: '',
     });
 
@@ -55,13 +56,18 @@ export default function CobranzasPage() {
             .then((catalogos) => {
                 setClients(catalogos.clientes);
                 setPaymentMethods(catalogos.mediosPago);
-                setUsers(catalogos.usuarios);
             })
             .catch((error) => {
                 if (error.name !== 'AbortError') setCatalogError(error.message);
             })
             .finally(() => {
                 if (!controller.signal.aborted) setIsCatalogLoading(false);
+            });
+
+        getCurrentUser({ signal: controller.signal })
+            .then((user) => setCanValidate(user.rol === ROLES.ADMIN))
+            .catch((error) => {
+                if (error.name !== 'AbortError') setPermissionError(error.message);
             });
 
         return () => controller.abort();
@@ -76,7 +82,7 @@ export default function CobranzasPage() {
     const outstandingBalance = selectedCollection?.saldoPendiente || 0;
 
     const saveValidation = async (collection) => {
-        const updated = await validateCobranza(collection.id, collection.montoValidado);
+        await validateCobranza(collection.id, collection.montoValidado);
         setCollections(await getCobranzas());
         setSelectedCollection(null);
     };
@@ -86,6 +92,8 @@ export default function CobranzasPage() {
         setIsCatalogLoading(true);
         setLoadError('');
         setCatalogError('');
+        setPermissionError('');
+        setCanValidate(false);
         setRefreshKey((key) => key + 1);
     };
 
@@ -104,7 +112,6 @@ export default function CobranzasPage() {
                 montoInformado: '',
                 fecha: today(),
                 idMedioPago: '',
-                idUsuario: '',
                 observaciones: '',
             });
         } catch (error) {
@@ -112,14 +119,6 @@ export default function CobranzasPage() {
         } finally {
             setIsSaving(false);
         }
-    };
-
-    const handleImport = (event) => {
-        const file = event.target.files?.[0];
-        if (file) {
-            setImportedFileName(file.name);
-        }
-        event.target.value = '';
     };
 
     return (
@@ -130,10 +129,6 @@ export default function CobranzasPage() {
                     <p className="mt-1 text-sm text-slate-500">Revisión y conciliación de pagos informados.</p>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-within:ring-4 focus-within:ring-blue-100">
-                        <input aria-label="Importar cobros desde Excel" type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport} />
-                        Importar Excel
-                    </label>
                     <button type="button" onClick={() => { setFormError(''); setIsCreateOpen(true); }} className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">+ Nueva cobranza</button>
                 </div>
             </header>
@@ -145,12 +140,7 @@ export default function CobranzasPage() {
                 </div>
             )}
             {catalogError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudieron cargar los datos para registrar cobranzas: {catalogError}</div>}
-
-            {importedFileName && (
-                <div aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                    Archivo importado: <span className="font-semibold">{importedFileName}</span>
-                </div>
-            )}
+            {permissionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudieron verificar los permisos de conciliación: {permissionError}</div>}
 
             <div className="grid border-y border-slate-200 bg-white sm:grid-cols-4">
                 <SummaryCard label="Pendientes" value={pendingCount} detail="por validar" icon={<ClockIcon />} color="amber" />
@@ -173,7 +163,7 @@ export default function CobranzasPage() {
                         <select aria-label="Filtrar cobranzas por estado" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"><option>Todos</option><option>Pendiente de validación</option><option>Validada</option><option>Parcial</option><option>Con saldo a favor</option><option>No identificada</option><option>Rechazada</option><option>Anulada</option></select>
                     </label>
                 </div>
-                {isLoading ? <div className="px-6 py-16 text-center text-sm text-slate-500">Cargando cobranzas...</div> : <CobranzaTable collections={filteredCollections} onValidate={setSelectedCollection} />}
+                {isLoading ? <div className="px-6 py-16 text-center text-sm text-slate-500">Cargando cobranzas...</div> : <CobranzaTable collections={filteredCollections} onValidate={setSelectedCollection} canValidate={canValidate} />}
             </section>
 
             {selectedCollection && <div className="fixed inset-0 z-30 flex justify-end bg-slate-950/30 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cobranza-form-title"><aside className="h-full w-full max-w-md overflow-y-auto bg-white p-6 shadow-2xl"><ValidarCobranzaForm collection={selectedCollection} outstandingBalance={outstandingBalance} onCancel={() => setSelectedCollection(null)} onSave={saveValidation} /></aside></div>}
@@ -223,18 +213,11 @@ export default function CobranzasPage() {
                                         {paymentMethods.map((method) => <option key={method.idMedioPago} value={method.idMedioPago}>{method.nombre}</option>)}
                                     </select>
                                 </label>
-                                <label htmlFor="usuarioCobranza" className="block text-sm font-semibold text-slate-700">
-                                    <span className="mb-2 block">Usuario registrante</span>
-                                    <select id="usuarioCobranza" value={newCollection.idUsuario} onChange={(event) => setNewCollection((current) => ({ ...current, idUsuario: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" required disabled={isCatalogLoading || users.length === 0}>
-                                        <option value="">Seleccionar usuario</option>
-                                        {users.map((user) => <option key={user.idUsuario} value={user.idUsuario}>{user.nombre} {user.apellido}</option>)}
-                                    </select>
-                                </label>
+                                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-600 sm:self-end">
+                                    El usuario registrante se asigna desde la sesión activa.
+                                </div>
                             </div>
 
-                            {users.length === 0 && !isCatalogLoading && !catalogError && (
-                                <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">No hay usuarios activos en la base. Para registrar una cobranza, primero debe existir un usuario activo; no se asignará uno ficticio.</p>
-                            )}
                             {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{formError}</p>}
 
                             <label htmlFor="observacionesCobranza" className="block text-sm font-semibold text-slate-700">
@@ -244,7 +227,7 @@ export default function CobranzasPage() {
 
                             <div className="flex gap-3 border-t border-slate-200 pt-4">
                                 <button type="button" onClick={() => setIsCreateOpen(false)} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50">Cancelar</button>
-                                <button type="submit" disabled={isSaving || isCatalogLoading || Boolean(catalogError) || !clients.length || !paymentMethods.length || !users.length} className="flex-1 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50">{isSaving ? 'Guardando...' : 'Guardar cobranza'}</button>
+                                <button type="submit" disabled={isSaving || isCatalogLoading || Boolean(catalogError) || !clients.length || !paymentMethods.length} className="flex-1 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50">{isSaving ? 'Guardando...' : 'Guardar cobranza'}</button>
                             </div>
                         </form>
                     </div>

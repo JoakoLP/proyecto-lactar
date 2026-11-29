@@ -1,11 +1,16 @@
 import { supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
+import { requireAuth } from '@/utils/authServer';
+import { ROLES } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request) {
+    const auth = await requireAuth(request, { roles: [ROLES.ADMIN, ROLES.VENDEDOR] });
+    if (auth.errorResponse) return auth.errorResponse;
+
     try {
-        const [clientsResult, paymentMethodsResult, usersResult] = await Promise.all([
+        const [clientsResult, paymentMethodsResult] = await Promise.all([
             supabase
                 .from('cliente')
                 .select('idCliente, razonSocial')
@@ -15,17 +20,10 @@ export async function GET() {
                 .from('medio_pago')
                 .select('idMedioPago, nombre')
                 .order('idMedioPago', { ascending: true }),
-            supabase
-                .from('usuario')
-                .select('idUsuario, nombre, apellido')
-                .eq('activo', 1)
-                .order('apellido', { ascending: true })
-                .order('nombre', { ascending: true }),
         ]);
 
         const catalogError = clientsResult.error
-            || paymentMethodsResult.error
-            || usersResult.error;
+            || paymentMethodsResult.error;
         if (catalogError) {
             return apiError('No se pudieron consultar los catálogos de cobranzas.', 500, catalogError.message);
         }
@@ -33,7 +31,6 @@ export async function GET() {
         return apiSuccess({
             clientes: clientsResult.data,
             mediosPago: paymentMethodsResult.data,
-            usuarios: usersResult.data,
         }, 'Catálogos de cobranzas obtenidos correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);

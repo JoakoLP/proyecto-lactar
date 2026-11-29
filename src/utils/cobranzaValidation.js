@@ -32,7 +32,6 @@ export function validateCobranzaPayload(payload) {
         'idVenta',
         'numeroFactura',
         'idMedioPago',
-        'idUsuario',
     ]);
     const unknownFields = Object.keys(payload).filter((field) => !allowedFields.has(field));
     if (unknownFields.length > 0) {
@@ -50,9 +49,6 @@ export function validateCobranzaPayload(payload) {
     }
     if (!positiveInteger(payload.idMedioPago)) {
         return { error: 'El medio de pago no es válido.' };
-    }
-    if (!positiveInteger(payload.idUsuario)) {
-        return { error: 'El usuario que registra la cobranza es obligatorio.' };
     }
     if (payload.idCliente !== undefined && !positiveInteger(payload.idCliente)) {
         return { error: 'El cliente no es válido.' };
@@ -86,7 +82,6 @@ export function validateCobranzaPayload(payload) {
             idVenta: payload.idVenta,
             numeroFactura: payload.numeroFactura?.trim(),
             idMedioPago: payload.idMedioPago,
-            idUsuario: payload.idUsuario,
         },
     };
 }
