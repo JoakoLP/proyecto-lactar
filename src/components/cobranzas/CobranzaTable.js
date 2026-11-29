@@ -2,7 +2,7 @@
 
 import CobranzaStatusBadge from './CobranzaStatusBadge';
 
-export default function CobranzaTable({ collections, onValidate }) {
+export default function CobranzaTable({ collections, onValidate, canValidate }) {
     if (!collections.length) return <div className="px-6 py-16 text-center text-sm text-slate-500">No se encontraron cobranzas con esos filtros.</div>;
 
     return (
@@ -11,8 +11,7 @@ export default function CobranzaTable({ collections, onValidate }) {
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-[0.12em] text-slate-500"><tr><th className="px-6 py-4 font-bold">Venta</th><th className="px-6 py-4 font-bold">Medio</th><th className="px-6 py-4 text-right font-bold">Informado</th><th className="px-6 py-4 text-right font-bold">Factura</th><th className="px-6 py-4 font-bold">Observaciones</th><th className="px-6 py-4 font-bold">Estado</th><th className="px-6 py-4 text-right font-bold">Acción</th></tr></thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                     {collections.map((collection) => {
-                        const favorAmount = collection.estado === 'Con saldo a favor' ? (collection.montoValidado ?? collection.montoInformado) - collection.totalFactura : 0;
-
+                        const needsValidation = collection.estado === 'Pendiente de validación';
                         return (
                             <tr key={collection.id} className="transition-colors hover:bg-blue-50/40">
                                 <td className="px-6 py-4"><p className="font-bold text-slate-900">{collection.numeroFactura || 'Sin factura asociada'}</p><p className="mt-1 text-xs text-slate-500">{collection.cliente}</p></td>
@@ -25,12 +24,12 @@ export default function CobranzaTable({ collections, onValidate }) {
                                 <td className="px-6 py-4">
                                     <div className="flex flex-col items-start gap-1">
                                         <CobranzaStatusBadge status={collection.estado} />
-                                        {collection.estado === 'Con saldo a favor' && (
-                                            <span className="text-[11px] font-semibold text-violet-700">A favor: {formatCurrency(favorAmount)}</span>
+                                        {collection.saldoAFavor > 0 && (
+                                            <span className="text-[11px] font-semibold text-violet-700">A favor: {formatCurrency(collection.saldoAFavor)}</span>
                                         )}
                                     </div>
                                 </td>
-                                <td className="px-6 py-4 text-right">{collection.estado === 'Pendiente de validación' || collection.estado === 'Parcial' ? <button onClick={() => onValidate(collection)} className="rounded-lg px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100">Validar</button> : <span className="text-xs text-slate-400">Completado</span>}</td>
+                                <td className="px-6 py-4 text-right">{canValidate && collection.idVenta && needsValidation ? <button onClick={() => onValidate(collection)} className="rounded-lg px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100">Validar</button> : <span className="text-xs text-slate-400">{!canValidate && needsValidation ? 'Solo administración' : collection.idVenta ? 'Completado' : 'Sin factura'}</span>}</td>
                             </tr>
                         );
                     })}

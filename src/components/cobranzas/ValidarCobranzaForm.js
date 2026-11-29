@@ -2,15 +2,12 @@
 
 import { useState } from 'react';
 
-export default function ValidarCobranzaForm({ collection, onCancel, onSave }) {
+export default function ValidarCobranzaForm({ collection, outstandingBalance, onCancel, onSave }) {
     const [amount, setAmount] = useState(String(collection.montoValidado ?? collection.montoInformado));
     const [error, setError] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
 
-    const validatedAmount = Number(amount);
-    const difference = Number.isFinite(validatedAmount) ? validatedAmount - collection.totalFactura : null;
-    const previewStatus = difference === null ? 'Sin validación' : difference < 0 ? 'Parcial' : difference > 0 ? 'Con saldo a favor' : 'Validada';
-
-    const handleSubmit = (event) => {
+    const handleSubmit = async (event) => {
         event.preventDefault();
         const validatedAmount = Number(amount);
 
@@ -19,9 +16,14 @@ export default function ValidarCobranzaForm({ collection, onCancel, onSave }) {
             return;
         }
 
-        const difference = validatedAmount - collection.totalFactura;
-        const estado = difference < 0 ? 'Parcial' : difference > 0 ? 'Con saldo a favor' : 'Validada';
-        onSave({ ...collection, montoValidado: validatedAmount, estado });
+        setIsSaving(true);
+        try {
+            await onSave({ ...collection, montoValidado: validatedAmount });
+        } catch (saveError) {
+            setError(saveError.message || 'No se pudo validar la cobranza.');
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     return (
@@ -32,7 +34,7 @@ export default function ValidarCobranzaForm({ collection, onCancel, onSave }) {
                     <h3 id="cobranza-form-title" className="mt-1 text-xl font-bold text-slate-950">Validar cobranza</h3>
                     <p className="mt-1 text-sm text-slate-500">{collection.numeroFactura || 'Sin factura asociada'} · {collection.cliente}</p>
                 </div>
-                <button type="button" onClick={onCancel} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200" aria-label="Cerrar formulario"><CloseIcon /></button>
+                <button type="button" onClick={onCancel} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Cerrar formulario"><CloseIcon /></button>
             </div>
 
             <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm">
@@ -41,8 +43,8 @@ export default function ValidarCobranzaForm({ collection, onCancel, onSave }) {
                     <dd className="mt-1 font-bold text-slate-900">{formatCurrency(collection.montoInformado)}</dd>
                 </div>
                 <div>
-                    <dt className="text-xs text-slate-500">Total factura</dt>
-                    <dd className="mt-1 font-bold text-slate-900">{formatCurrency(collection.totalFactura)}</dd>
+                    <dt className="text-xs text-slate-500">Saldo pendiente antes de validar</dt>
+                    <dd className="mt-1 font-bold text-slate-900">{formatCurrency(outstandingBalance)}</dd>
                 </div>
             </dl>
 
@@ -51,26 +53,12 @@ export default function ValidarCobranzaForm({ collection, onCancel, onSave }) {
                 <input id="montoValidado" type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(''); }} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 placeholder:text-slate-400" autoFocus aria-required="true" />
             </label>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" aria-live="polite">
-                <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-500">Estado sugerido:</span>
-                    <span className={`font-semibold ${previewStatus === 'Validada' ? 'text-emerald-700' : previewStatus === 'Parcial' ? 'text-blue-700' : previewStatus === 'Con saldo a favor' ? 'text-violet-700' : 'text-slate-600'}`}>
-                        {previewStatus}
-                    </span>
-                </div>
-                {difference !== null && difference > 0 && (
-                    <div className="mt-2 text-xs font-semibold text-violet-700">
-                        Saldo a favor: {formatCurrency(difference)}
-                    </div>
-                )}
-            </div>
-
-            <p className="text-xs leading-5 text-slate-500">La conciliación compara el monto validado con el total de la factura para decidir si queda validada, parcial o con saldo a favor.</p>
+            <p className="text-xs leading-5 text-slate-500">Se calcula el estado y el saldo a favor al guardar, considerando todos los pagos conciliados de esta factura.</p>
             {error && <p role="alert" aria-live="assertive" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
 
             <div className="flex gap-3 border-t border-slate-200 pt-4">
-                <button type="button" onClick={onCancel} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200">Cancelar</button>
-                <button type="submit" className="flex-1 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Guardar validación</button>
+                <button type="button" onClick={onCancel} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50">Cancelar</button>
+                <button type="submit" disabled={isSaving} className="flex-1 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-wait disabled:opacity-60">{isSaving ? 'Guardando...' : 'Guardar validación'}</button>
             </div>
         </form>
     );
