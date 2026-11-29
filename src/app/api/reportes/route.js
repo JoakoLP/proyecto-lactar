@@ -198,7 +198,7 @@ export async function GET(request) {
         .select("idVenta, fechaVenta, numeroFactura, total, idPedido"),
       supabase
         .from("cobranza")
-        .select("idCobranza, fecha, monto, estado_cobranza(nombre)"),
+        .select("idCobranza, fecha, monto, montoValidado, estado_cobranza(nombre)"),
       supabase.from("cliente").select("idCliente, activo, saldo"),
     ]);
 
@@ -378,8 +378,8 @@ export async function GET(request) {
     // 7. Cobranzas y clientes
     const cobranzasValidadasTotal = cobranzasPeriodo.reduce((acc, c) => {
       const estado = getRel(c.estado_cobranza)?.nombre;
-      if (estado === "Validada" || estado === "Con saldo a favor") {
-        return acc + (Number(c.monto) || 0);
+      if (estado === "Validada" || estado === "Parcial" || estado === "Con saldo a favor") {
+        return acc + (Number(c.montoValidado ?? c.monto) || 0);
       }
       return acc;
     }, 0);

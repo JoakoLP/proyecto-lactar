@@ -1,7 +1,9 @@
 import { supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
-import { addCobranzaBalances, settledCobranzaStatuses } from '@/utils/cobranzaBalances';
+import { requireAuth } from '@/utils/authServer';
+import { addCobranzaBalances } from '@/utils/cobranzaBalances';
 import { validateCobranzaValidationPayload } from '@/utils/cobranzaValidation';
+import { ROLES } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,9 +37,9 @@ async function getCobranzaId(context) {
 }
 
 function databaseError(message, error) {
-    if (error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST200') {
+    if (error.code === '42703' || error.code === 'PGRST202' || error.code === 'PGRST204' || error.code === 'PGRST200') {
         return apiError(
-            'El esquema de cobranzas está desactualizado. Verificá que la tabla incluya las columnas definidas en docs/database/schema.sql.',
+            'No se pudo acceder a los datos de cobranzas por un problema de configuración. Contactá al equipo técnico.',
             503
         );
     }
@@ -45,6 +47,9 @@ function databaseError(message, error) {
 }
 
 export async function GET(_request, context) {
+    const auth = await requireAuth(_request, { roles: [ROLES.ADMIN, ROLES.VENDEDOR] });
+    if (auth.errorResponse) return auth.errorResponse;
+
     const idCobranza = await getCobranzaId(context);
     if (!idCobranza) {
         return apiError('El identificador de la cobranza no es válido.', 400);
@@ -80,6 +85,9 @@ export async function GET(_request, context) {
 }
 
 export async function PUT(request, context) {
+    const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
+    if (auth.errorResponse) return auth.errorResponse;
+
     const idCobranza = await getCobranzaId(context);
     if (!idCobranza) {
         return apiError('El identificador de la cobranza no es válido.', 400);
@@ -98,82 +106,46 @@ export async function PUT(request, context) {
     }
 
     try {
-        const { data: collection, error: collectionError } = await supabase
-            .from('cobranza')
-            .select('idCobranza, idVenta, idEstadoCobranza')
-            .eq('idCobranza', idCobranza)
-            .maybeSingle();
-
-        if (collectionError) return databaseError('Error al consultar la cobranza', collectionError);
-        if (!collection) return apiError('No se encontró la cobranza solicitada.', 404);
-        if (collection.idVenta === null) {
-            return apiError('No se puede validar una cobranza sin una venta asociada.', 409);
-        }
-
-        const { data: sale, error: saleError } = await supabase
-            .from('venta')
-            .select('total')
-            .eq('idVenta', collection.idVenta)
-            .maybeSingle();
-        if (saleError) return apiError('Error al consultar el saldo de la factura', 500, saleError.message);
-        if (!sale) return apiError('No se encontró la factura asociada.', 404);
-
-        const { data: statuses, error: statusError } = await supabase
-            .from('estado_cobranza')
-            .select('idEstadoCobranza, nombre')
-            .in('nombre', settledCobranzaStatuses);
-        if (statusError) return apiError('Error al consultar los estados de cobranza', 500, statusError.message);
-
-        const statusIds = Object.fromEntries(statuses.map((status) => [status.nombre, status.idEstadoCobranza]));
-        const missingStatuses = settledCobranzaStatuses.filter((status) => !statusIds[status]);
-        if (missingStatuses.length > 0) {
-            return apiError('Faltan estados de conciliación en el catálogo de cobranzas.', 500, missingStatuses);
-        }
-
-        const { data: otherSettlements, error: settlementsError } = await supabase
-            .from('cobranza')
-            .select('montoValidado, idEstadoCobranza')
-            .eq('idVenta', collection.idVenta)
-            .neq('idCobranza', idCobranza)
-            .in('idEstadoCobranza', settledCobranzaStatuses.map((status) => statusIds[status]));
-        if (settlementsError) {
-            return databaseError('Error al calcular el saldo pendiente de la factura', settlementsError);
-        }
-
-        const alreadyValidated = otherSettlements.reduce(
-            (total, settlement) => total + Number(settlement.montoValidado || 0),
-            0
+        const { error: reconcileError } = await supabase.rpc(
+            'conciliar_cobranza_transaccional',
+            {
+                p_id_cobranza: idCobranza,
+                p_monto_validado: validation.data.montoValidado,
+            }
         );
-        const outstandingBalance = Math.max(0, Number(sale.total) - alreadyValidated);
-        const difference = validation.data.montoValidado - outstandingBalance;
-        const statusName = difference < 0
-            ? 'Parcial'
-            : difference > 0
-                ? 'Con saldo a favor'
-                : 'Validada';
 
-        const { data, error } = await supabase
-            .from('cobranza')
-            .update({
-                montoValidado: validation.data.montoValidado,
-                idEstadoCobranza: statusIds[statusName],
-            })
-            .eq('idCobranza', idCobranza)
-            .select(collectionFields)
-            .maybeSingle();
-
-        if (error) return databaseError('No se pudo validar la cobranza', error);
-        if (!data) return apiError('No se encontró la cobranza solicitada.', 404);
+        if (reconcileError) {
+            const statusByCode = {
+                P4001: 404,
+                P4002: 409,
+                P4003: 500,
+            };
+            if (statusByCode[reconcileError.code]) {
+                return apiError(reconcileError.message, statusByCode[reconcileError.code]);
+            }
+            return databaseError('No se pudo conciliar la cobranza', reconcileError);
+        }
 
         const { data: saleCollections, error: saleCollectionsError } = await supabase
             .from('cobranza')
             .select(collectionFields)
-            .eq('idVenta', collection.idVenta);
+            .eq('idCobranza', idCobranza);
         if (saleCollectionsError) {
-            return databaseError('Error al calcular los saldos actualizados de la factura', saleCollectionsError);
+            return databaseError('No se pudo consultar la cobranza conciliada', saleCollectionsError);
         }
 
-        const updatedWithBalances = addCobranzaBalances(saleCollections)
+        const collection = saleCollections[0];
+        if (!collection) return apiError('No se encontró la cobranza solicitada.', 404);
+
+        const { data: allSaleCollections, error: allCollectionsError } = await supabase
+            .from('cobranza')
+            .select(collectionFields)
+            .eq('idVenta', collection.idVenta);
+        if (allCollectionsError) {
+            return databaseError('Error al consultar las cobranzas actualizadas de la factura', allCollectionsError);
+        }
+
+        const updatedWithBalances = addCobranzaBalances(allSaleCollections)
             .find((item) => item.idCobranza === idCobranza);
         return apiSuccess(updatedWithBalances, 'Cobranza conciliada correctamente');
     } catch (error) {
