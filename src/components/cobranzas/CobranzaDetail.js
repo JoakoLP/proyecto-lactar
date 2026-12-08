@@ -101,7 +101,7 @@ export default function CobranzaDetail({
                         <div>
                             <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">Detalle de cobranza</p>
                             <h3 id="cobranza-detail-title" className="mt-1 text-xl font-bold text-slate-950">{collection.codigo}</h3>
-                            <p className="mt-1 text-sm text-slate-600">{collection.cliente} <span className="text-slate-400">·</span> {collection.numeroFactura || 'Sin factura asociada'}</p>
+                            <p className="mt-1 text-sm text-slate-600">{collection.cliente}</p>
                         </div>
                     </div>
                     <button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Cerrar detalle">
