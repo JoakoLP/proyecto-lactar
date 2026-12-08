@@ -112,14 +112,13 @@ export default function CobranzaDetail({
                 <div className="space-y-6 p-6">
                     <section aria-labelledby="cobranza-montos-title">
                         <h4 id="cobranza-montos-title" className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Resumen de montos</h4>
-                        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <dl className="grid gap-3 sm:grid-cols-3">
                             <AmountDetail label="Monto informado" value={formatCurrency(collection.montoInformado)} tone="blue" />
                             <AmountDetail
                                 label="Monto validado"
                                 value={collection.montoValidado === null ? 'Pendiente' : formatCurrency(collection.montoValidado)}
                                 tone={collection.montoValidado === null ? 'amber' : 'green'}
                             />
-                            <AmountDetail label="Total de factura" value={collection.totalFactura ? formatCurrency(collection.totalFactura) : 'Sin factura'} tone="slate" />
                             <AmountDetail
                                 label="Saldo pendiente"
                                 value={collection.idVenta ? formatCurrency(collection.saldoPendiente) : 'Sin factura'}
@@ -143,8 +142,15 @@ export default function CobranzaDetail({
                             </div>
                             <Detail label="Medio de pago" value={collection.medioPago} />
                             <Detail label="Registrada por" value={collection.registrante || 'Sin dato'} />
+                            <Detail
+                                label="Factura asociada"
+                                value={collection.idVenta
+                                    ? `${collection.numeroFactura} · Total ${formatCurrency(collection.totalFactura)}`
+                                    : 'Sin factura asociada'}
+                                className={collection.condicionComercial ? 'sm:col-span-2' : 'sm:col-span-2 lg:col-span-4'}
+                            />
                             {collection.condicionComercial && (
-                                <Detail label="Condición comercial del cliente" value={collection.condicionComercial} className="sm:col-span-2 lg:col-span-4" />
+                                <Detail label="Condición comercial del cliente" value={collection.condicionComercial} className="sm:col-span-2" />
                             )}
                         </dl>
                     </section>
@@ -155,7 +161,7 @@ export default function CobranzaDetail({
                             <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-800">{collection.observaciones || 'Sin observaciones'}</p>
                         </div>
                         {collection.motivoGestion && (
-                            <div className={`rounded-xl border p-4 ${collection.estado === 'Anulada' || collection.estado === 'Rechazada' ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50/70'}`}>
+                            <div className={`rounded-xl border p-4 ${collection.estado === 'Anulada' || collection.estado === 'Rechazada' ? 'border-red-200 bg-red-50' : 'border-slate-200 bg-slate-50/70'}`}>
                                 <h4 className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
                                     {collection.estado === 'Anulada' ? 'Motivo de anulación' : collection.estado === 'Rechazada' ? 'Motivo de rechazo' : 'Motivo de gestión'}
                                 </h4>
@@ -178,15 +184,15 @@ export default function CobranzaDetail({
                     )}
 
                     {action && (
-                        <form onSubmit={submitAction} className={`space-y-3 rounded-xl border p-4 ${isDestructiveAction ? 'border-rose-200 bg-rose-50/70' : 'border-blue-200 bg-blue-50/60'}`} noValidate>
-                            <h4 className={`text-sm font-bold ${isDestructiveAction ? 'text-rose-950' : 'text-blue-950'}`}>
+                        <form onSubmit={submitAction} className={`space-y-3 rounded-xl border p-4 ${isDestructiveAction ? 'border-red-200 bg-red-50/70' : 'border-blue-200 bg-blue-50/60'}`} noValidate>
+                            <h4 className={`text-sm font-bold ${isDestructiveAction ? 'text-red-950' : 'text-blue-950'}`}>
                                 {action === 'identificar' ? 'Asociar factura pendiente' : action === 'rechazar' ? 'Rechazar cobranza' : 'Anular cobranza'}
                             </h4>
                             {action === 'rechazar' && (
-                                <p className="text-sm leading-5 text-rose-900">Descarta un pago informado que todavía no fue conciliado. No modifica el saldo del cliente.</p>
+                                <p className="text-sm leading-5 text-red-900">Descarta un pago informado que todavía no fue conciliado. No modifica el saldo del cliente.</p>
                             )}
                             {action === 'anular' && (
-                                <p className="text-sm leading-5 text-rose-900">Deja sin efecto una cobranza registrada. Si ya fue validada, también revierte el monto aplicado al saldo del cliente.</p>
+                                <p className="text-sm leading-5 text-red-900">Deja sin efecto una cobranza registrada. Si ya fue validada, también revierte el monto aplicado al saldo del cliente.</p>
                             )}
                             {action === 'identificar' ? (
                                 <label htmlFor="facturaIdentificacion" className="block text-sm font-medium text-slate-700">
@@ -207,14 +213,14 @@ export default function CobranzaDetail({
                                 </label>
                             )}
                             {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-                            <div className={`flex flex-wrap justify-end gap-2 border-t pt-3 ${isDestructiveAction ? 'border-rose-200' : 'border-blue-200'}`}>
+                            <div className={`flex flex-wrap justify-end gap-2 border-t pt-3 ${isDestructiveAction ? 'border-red-200' : 'border-blue-200'}`}>
                                 <button type="button" onClick={() => setAction('')} disabled={isSaving} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-60">Cancelar</button>
                                 <button
                                     type="submit"
                                     disabled={isSaving || (action === 'identificar' && (isInvoiceLoading || invoices.length === 0))}
                                     className={`rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${
                                         isDestructiveAction
-                                            ? 'bg-rose-700 hover:bg-rose-800 focus-visible:ring-rose-200'
+                                            ? 'bg-red-700 hover:bg-red-800 focus-visible:ring-red-200'
                                             : 'bg-blue-700 hover:bg-blue-800 focus-visible:ring-blue-200'
                                     }`}
                                 >
@@ -230,17 +236,17 @@ export default function CobranzaDetail({
                         </form>
                     )}
 
-                    {error && !action && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+                    {error && !action && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
                 </div>
 
                 {hasActions && !action && (
                     <footer className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex flex-wrap gap-2">
                             {canReject && (
-                                <button type="button" onClick={() => startAction('rechazar')} className="rounded-lg border border-rose-300 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100">Rechazar</button>
+                                <button type="button" onClick={() => startAction('rechazar')} className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100">Rechazar</button>
                             )}
                             {canAnnul && (
-                                <button type="button" onClick={() => startAction('anular')} className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-800 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100">Anular</button>
+                                <button type="button" onClick={() => startAction('anular')} className="rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-800 transition hover:bg-red-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100">Anular</button>
                             )}
                         </div>
                         <div className="flex flex-wrap justify-end gap-2">

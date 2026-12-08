@@ -249,7 +249,7 @@ export default function CobranzasPage() {
             {permissionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudieron verificar los permisos de conciliación: {permissionError}</div>}
 
             {!isLoading && !loadError && (
-                <div className="grid border-y border-slate-200 bg-white sm:grid-cols-4">
+                <div className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 xl:grid-cols-4">
                     <SummaryCard label="Pendientes" value={pendingCount} detail="por validar" icon={<ClockIcon />} color="amber" />
                     <SummaryCard label="Validadas" value={validatedCount} detail={validatedCount === 1 ? "validada" : "validadas"} icon={<CheckIcon />} color="green" />
                     <SummaryCard label="Saldo a favor" value={favorCount} detail={favorCount === 1 ? "caso" : "casos"} icon={<WalletIcon />} color="violet" />
@@ -264,8 +264,8 @@ export default function CobranzasPage() {
             )}
 
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div><h3 className="font-bold text-slate-950">Validación de cobranzas</h3>{!loadError && <p className="mt-1 text-xs text-slate-500">{filteredCollections.length} resultados visibles</p>}</div>
+                <div className="flex flex-col gap-4 border-b border-slate-200 p-5 lg:flex-row lg:items-center lg:justify-between">
+                    <div><h3 className="font-bold text-slate-950">Listado de cobranzas</h3>{!loadError && <p className="mt-1 text-xs text-slate-500">{filteredCollections.length} resultados visibles</p>}</div>
                     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                         <label className="relative block">
                             <span className="sr-only">Buscar por código, cliente o factura</span>
@@ -284,6 +284,11 @@ export default function CobranzasPage() {
                             <span className="sr-only">Filtrar cobranzas por estado</span>
                             <select aria-label="Filtrar cobranzas por estado" value={filter} onChange={(event) => setFilter(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"><option>Todos</option><option>Pendiente de validación</option><option>Validada</option><option>Parcial</option><option>Con saldo a favor</option><option>No identificada</option><option>Rechazada</option><option>Anulada</option></select>
                         </label>
+                        {(search || dateFrom || dateTo || filter !== 'Todos') && (
+                            <button type="button" onClick={() => { setSearch(''); setDateFrom(''); setDateTo(''); setFilter('Todos'); }} className="h-10 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200">
+                                Limpiar filtros
+                            </button>
+                        )}
                     </div>
                 </div>
                 {isLoading
