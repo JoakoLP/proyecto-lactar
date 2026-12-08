@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import CobranzaTable, { formatCollectionDate, normalizeSearchText } from '@/components/cobranzas/CobranzaTable';
+import CobranzaTable, { formatCollectionDate, formatCurrency as formatCobranzaCurrency, normalizeSearchText } from '@/components/cobranzas/CobranzaTable';
 import CobranzaDetail from '@/components/cobranzas/CobranzaDetail';
 import ValidarCobranzaForm from '@/components/cobranzas/ValidarCobranzaForm';
 import SummaryCard, { formatCurrency } from '@/components/ui/SummaryCard';
@@ -182,6 +182,34 @@ export default function CobranzasPage() {
         setRefreshKey((key) => key + 1);
     };
 
+    const resetCreateModalState = () => {
+        invoiceRequestRef.current?.abort();
+        setFormError('');
+        setPendingInvoices([]);
+        setInvoiceError('');
+        setIsInvoiceLoading(false);
+        setNewCollection({
+            idCliente: '',
+            idVenta: '',
+            montoInformado: '',
+            fecha: today(),
+            idMedioPago: '',
+            comprobante: null,
+            observaciones: '',
+        });
+    };
+
+    const openCreateModal = () => {
+        resetCreateModalState();
+        setIsCreateOpen(true);
+    };
+
+    const closeCreateModal = () => {
+        if (isSaving) return;
+        setIsCreateOpen(false);
+        resetCreateModalState();
+    };
+
     const handleCreateCollection = async (event) => {
         event.preventDefault();
         setFormError('');
@@ -191,18 +219,7 @@ export default function CobranzasPage() {
             await createCobranza(newCollection);
             setCollections(await getCobranzas());
             setIsCreateOpen(false);
-            setPendingInvoices([]);
-            setInvoiceError('');
-            setIsInvoiceLoading(false);
-            setNewCollection({
-                idCliente: '',
-                idVenta: '',
-                montoInformado: '',
-                fecha: today(),
-                idMedioPago: '',
-                comprobante: null,
-                observaciones: '',
-            });
+            resetCreateModalState();
         } catch (error) {
             setFormError(error.message || 'No se pudo registrar la cobranza.');
         } finally {
@@ -218,7 +235,7 @@ export default function CobranzasPage() {
                     <p className="mt-1 text-sm text-slate-500">Revisión y conciliación de pagos informados.</p>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    <button type="button" onClick={() => { setFormError(''); setIsCreateOpen(true); }} className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">+ Nueva cobranza</button>
+                    <button type="button" onClick={openCreateModal} className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">+ Nueva cobranza</button>
                 </div>
             </header>
 
@@ -242,26 +259,26 @@ export default function CobranzasPage() {
 
             {!loadError && favorCount > 0 && (
                 <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
-                    Hay <span className="font-bold">{favorCount}</span> cobranza(s) con saldo a favor por un total de <span className="font-bold">{formatCurrency(totalFavor)}</span>.
+                    Hay <span className="font-bold">{favorCount}</span> cobranza(s) con saldo a favor por un total de <span className="font-bold">{formatCobranzaCurrency(totalFavor)}</span>.
                 </div>
             )}
 
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
                     <div><h3 className="font-bold text-slate-950">Validación de cobranzas</h3>{!loadError && <p className="mt-1 text-xs text-slate-500">{filteredCollections.length} resultados visibles</p>}</div>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                         <label className="relative block">
                             <span className="sr-only">Buscar por código, cliente o factura</span>
                             <SearchIcon />
                             <input type="search" aria-label="Buscar cobranzas por código, cliente o factura" value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100 sm:w-64" placeholder="Código, cliente o factura" />
                         </label>
-                        <label className="block">
-                            <span className="sr-only">Fecha desde</span>
-                            <input type="date" aria-label="Fecha desde" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                        <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100">
+                            <span>Desde</span>
+                            <input type="date" aria-label="Fecha desde" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="bg-transparent text-sm font-normal text-slate-700 outline-none" />
                         </label>
-                        <label className="block">
-                            <span className="sr-only">Fecha hasta</span>
-                            <input type="date" aria-label="Fecha hasta" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                        <label className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100">
+                            <span>Hasta</span>
+                            <input type="date" aria-label="Fecha hasta" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="bg-transparent text-sm font-normal text-slate-700 outline-none" />
                         </label>
                         <label className="block">
                             <span className="sr-only">Filtrar cobranzas por estado</span>
@@ -292,14 +309,14 @@ export default function CobranzasPage() {
             )}
 
             {isCreateOpen && (
-                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/40 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="new-cobranza-title">
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="new-cobranza-title">
                     <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Registro</p>
                                 <h3 id="new-cobranza-title" className="mt-1 text-xl font-bold text-slate-950">Nueva cobranza</h3>
                             </div>
-                            <button type="button" onClick={() => setIsCreateOpen(false)} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200" aria-label="Cerrar formulario"><CloseIcon /></button>
+                            <button type="button" onClick={closeCreateModal} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50" aria-label="Cerrar formulario"><CloseIcon /></button>
                         </div>
 
                         <form onSubmit={handleCreateCollection} className="mt-5 space-y-4" noValidate>
@@ -316,7 +333,7 @@ export default function CobranzasPage() {
                                     <span className="mb-2 block">Factura asociada (opcional)</span>
                                     <select id="facturaCobranza" value={newCollection.idVenta} onChange={(event) => setNewCollection((current) => ({ ...current, idVenta: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" disabled={!newCollection.idCliente || isInvoiceLoading}>
                                         <option value="">Sin factura asociada</option>
-                                        {pendingInvoices.map((invoice) => <option key={invoice.idVenta} value={invoice.idVenta}>{invoice.numeroFactura} · Pendiente {formatCurrency(invoice.saldoPendiente)}</option>)}
+                                        {pendingInvoices.map((invoice) => <option key={invoice.idVenta} value={invoice.idVenta}>{invoice.numeroFactura} · Pendiente {formatCobranzaCurrency(invoice.saldoPendiente)}</option>)}
                                     </select>
                                     {isInvoiceLoading && <span className="mt-2 block text-xs font-normal text-slate-500">Buscando facturas pendientes...</span>}
                                     {invoiceError && <span role="alert" className="mt-2 block text-xs font-normal text-red-700">{invoiceError}</span>}
@@ -359,7 +376,7 @@ export default function CobranzasPage() {
                             </label>
 
                             <div className="flex gap-3 border-t border-slate-200 pt-4">
-                                <button type="button" onClick={() => setIsCreateOpen(false)} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50">Cancelar</button>
+                                <button type="button" onClick={closeCreateModal} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50">Cancelar</button>
                                 <button type="submit" disabled={isSaving || isCatalogLoading || Boolean(catalogError) || !clients.length || !paymentMethods.length} className="flex-1 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50">{isSaving ? 'Guardando...' : 'Guardar cobranza'}</button>
                             </div>
                         </form>

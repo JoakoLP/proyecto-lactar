@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from 'react';
-import { formatCollectionDate } from '@/components/cobranzas/CobranzaTable';
+import { useEffect, useState } from 'react';
+import { formatCollectionDate, formatCurrency } from '@/components/cobranzas/CobranzaTable';
 import CobranzaStatusBadge from '@/components/cobranzas/CobranzaStatusBadge';
-import { formatCurrency } from '@/components/ui/SummaryCard';
+import { CloseIcon } from '@/components/ui/Icons';
 import { getCobranzaReceiptUrl } from '@/services/cobranzas';
 
 export default function CobranzaDetail({
@@ -22,16 +22,26 @@ export default function CobranzaDetail({
     const [error, setError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [isOpeningReceipt, setIsOpeningReceipt] = useState(false);
-    const [showMoreActions, setShowMoreActions] = useState(false);
+
+    const canValidate = canManage && collection.estado === 'Pendiente de validación' && Boolean(collection.idVenta);
+    const canIdentify = canManage && collection.estado === 'No identificada';
     const canReject = canManage && ['No identificada', 'Pendiente de validación'].includes(collection.estado);
     const canAnnul = canManage && !['Anulada', 'Rechazada'].includes(collection.estado);
-    const hasMoreActions = canReject || canAnnul;
+    const hasActions = canValidate || canIdentify || canReject || canAnnul;
+
+    useEffect(() => {
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape' && !isSaving) onClose();
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isSaving, onClose]);
 
     const startAction = (nextAction) => {
         setAction(nextAction);
         setReason('');
+        setInvoiceId('');
         setError('');
-        setShowMoreActions(false);
     };
 
     const submitAction = async (event) => {
@@ -53,7 +63,6 @@ export default function CobranzaDetail({
         try {
             await onManage(request);
             setAction('');
-            setShowMoreActions(false);
         } catch (saveError) {
             setError(saveError.message || 'No se pudo actualizar la cobranza.');
         } finally {
@@ -79,6 +88,8 @@ export default function CobranzaDetail({
         }
     };
 
+    const isDestructiveAction = action === 'rechazar' || action === 'anular';
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cobranza-detail-title">
             <section className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
@@ -93,8 +104,8 @@ export default function CobranzaDetail({
                             <p className="mt-1 text-sm text-slate-600">{collection.cliente} <span className="text-slate-400">·</span> {collection.numeroFactura || 'Sin factura asociada'}</p>
                         </div>
                     </div>
-                    <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200" aria-label="Cerrar detalle">
-                        <span aria-hidden="true">×</span>
+                    <button type="button" onClick={onClose} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Cerrar detalle">
+                        <CloseIcon />
                     </button>
                 </header>
 
@@ -115,18 +126,26 @@ export default function CobranzaDetail({
                                 tone={!collection.idVenta ? 'slate' : collection.saldoPendiente > 0 ? 'amber' : 'green'}
                             />
                         </dl>
+                        {collection.saldoAFavor > 0 && (
+                            <p className="mt-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm text-violet-900">
+                                Esta cobranza generó un saldo a favor de <span className="font-bold">{formatCurrency(collection.saldoAFavor)}</span>.
+                            </p>
+                        )}
                     </section>
 
                     <section aria-labelledby="cobranza-datos-title">
                         <h4 id="cobranza-datos-title" className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Datos de la cobranza</h4>
-                        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <Detail label="Fecha" value={formatCollectionDate(collection.fecha)} />
                             <div className="rounded-xl border border-slate-200 bg-white p-3">
                                 <dt className="text-xs font-medium text-slate-500">Estado</dt>
                                 <dd className="mt-2"><CobranzaStatusBadge status={collection.estado} /></dd>
                             </div>
                             <Detail label="Medio de pago" value={collection.medioPago} />
-                            {collection.condicionComercial && <Detail label="Condición comercial" value={collection.condicionComercial} />}
+                            <Detail label="Registrada por" value={collection.registrante || 'Sin dato'} />
+                            {collection.condicionComercial && (
+                                <Detail label="Condición comercial del cliente" value={collection.condicionComercial} className="sm:col-span-2 lg:col-span-4" />
+                            )}
                         </dl>
                     </section>
 
@@ -159,35 +178,54 @@ export default function CobranzaDetail({
                     )}
 
                     {action && (
-                        <form onSubmit={submitAction} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                            <h4 className="text-sm font-bold text-amber-950">
-                                {action === 'identificar' ? 'Asociar factura' : action === 'rechazar' ? 'Rechazar cobranza' : 'Anular cobranza'}
+                        <form onSubmit={submitAction} className={`space-y-3 rounded-xl border p-4 ${isDestructiveAction ? 'border-rose-200 bg-rose-50/70' : 'border-blue-200 bg-blue-50/60'}`} noValidate>
+                            <h4 className={`text-sm font-bold ${isDestructiveAction ? 'text-rose-950' : 'text-blue-950'}`}>
+                                {action === 'identificar' ? 'Asociar factura pendiente' : action === 'rechazar' ? 'Rechazar cobranza' : 'Anular cobranza'}
                             </h4>
                             {action === 'rechazar' && (
-                                <p className="text-sm leading-5 text-amber-900">Se usa para descartar un pago informado que todavía no fue conciliado; no modifica el saldo del cliente.</p>
+                                <p className="text-sm leading-5 text-rose-900">Descarta un pago informado que todavía no fue conciliado. No modifica el saldo del cliente.</p>
                             )}
                             {action === 'anular' && (
-                                <p className="text-sm leading-5 text-amber-900">Deja sin efecto una cobranza registrada. Si ya fue validada, también revierte el monto aplicado al saldo del cliente.</p>
+                                <p className="text-sm leading-5 text-rose-900">Deja sin efecto una cobranza registrada. Si ya fue validada, también revierte el monto aplicado al saldo del cliente.</p>
                             )}
                             {action === 'identificar' ? (
                                 <label htmlFor="facturaIdentificacion" className="block text-sm font-medium text-slate-700">
                                     Factura pendiente
-                                    <select id="facturaIdentificacion" value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100">
+                                    <select id="facturaIdentificacion" autoFocus value={invoiceId} onChange={(event) => { setInvoiceId(event.target.value); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100">
                                         <option value="">{isInvoiceLoading ? 'Cargando facturas…' : 'Seleccionar factura'}</option>
                                         {invoices.map((invoice) => <option key={invoice.idVenta} value={invoice.idVenta}>{invoice.numeroFactura} · Pendiente {formatCurrency(invoice.saldoPendiente)}</option>)}
                                     </select>
                                     {invoiceError && <span role="alert" className="mt-2 block text-xs text-red-700">{invoiceError}</span>}
+                                    {!isInvoiceLoading && !invoiceError && invoices.length === 0 && (
+                                        <span className="mt-2 block text-xs text-slate-600">Este cliente no tiene facturas con saldo pendiente.</span>
+                                    )}
                                 </label>
                             ) : (
                                 <label htmlFor="motivoGestionCobranza" className="block text-sm font-medium text-slate-700">
-                                    Motivo
-                                    <textarea id="motivoGestionCobranza" maxLength={200} required rows={3} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100" />
+                                    Motivo <span className="text-red-500">*</span>
+                                    <textarea id="motivoGestionCobranza" autoFocus maxLength={200} required rows={3} value={reason} onChange={(event) => { setReason(event.target.value); setError(''); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100" placeholder="Indicá el motivo de esta acción..." />
                                 </label>
                             )}
-                            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-                            <div className="flex flex-wrap justify-end gap-2 border-t border-amber-200 pt-3">
-                                <button type="button" onClick={() => setAction('')} disabled={isSaving} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-60">Cancelar</button>
-                                <button type="submit" disabled={isSaving || (action === 'identificar' && (isInvoiceLoading || invoices.length === 0))} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60">{isSaving ? 'Guardando…' : 'Confirmar'}</button>
+                            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+                            <div className={`flex flex-wrap justify-end gap-2 border-t pt-3 ${isDestructiveAction ? 'border-rose-200' : 'border-blue-200'}`}>
+                                <button type="button" onClick={() => setAction('')} disabled={isSaving} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-60">Cancelar</button>
+                                <button
+                                    type="submit"
+                                    disabled={isSaving || (action === 'identificar' && (isInvoiceLoading || invoices.length === 0))}
+                                    className={`rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${
+                                        isDestructiveAction
+                                            ? 'bg-rose-700 hover:bg-rose-800 focus-visible:ring-rose-200'
+                                            : 'bg-blue-700 hover:bg-blue-800 focus-visible:ring-blue-200'
+                                    }`}
+                                >
+                                    {isSaving
+                                        ? 'Guardando…'
+                                        : action === 'identificar'
+                                            ? 'Asociar factura'
+                                            : action === 'rechazar'
+                                                ? 'Confirmar rechazo'
+                                                : 'Confirmar anulación'}
+                                </button>
                             </div>
                         </form>
                     )}
@@ -195,44 +233,33 @@ export default function CobranzaDetail({
                     {error && !action && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
                 </div>
 
-                <footer className="border-t border-slate-200 bg-slate-50 px-6 py-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200">Cerrar</button>
-                        <div className="flex flex-wrap justify-end gap-2">
-                            {canManage && collection.estado === 'Pendiente de validación' && collection.idVenta && !action && (
-                                <button type="button" onClick={onValidate} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Validar</button>
+                {hasActions && !action && (
+                    <footer className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-wrap gap-2">
+                            {canReject && (
+                                <button type="button" onClick={() => startAction('rechazar')} className="rounded-lg border border-rose-300 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100">Rechazar</button>
                             )}
-                            {canManage && collection.estado === 'No identificada' && !action && (
-                                <button type="button" onClick={() => startAction('identificar')} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Asociar factura</button>
-                            )}
-                            {hasMoreActions && !action && (
-                                <button type="button" onClick={() => setShowMoreActions((isOpen) => !isOpen)} aria-expanded={showMoreActions} aria-controls="cobranza-more-actions" className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200">
-                                    {showMoreActions ? 'Ocultar acciones' : 'Más acciones'}
-                                </button>
+                            {canAnnul && (
+                                <button type="button" onClick={() => startAction('anular')} className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-800 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100">Anular</button>
                             )}
                         </div>
-                    </div>
-                    {showMoreActions && !action && (
-                        <section id="cobranza-more-actions" className="mt-4 border-t border-slate-200 pt-4" aria-label="Acciones adicionales de cobranza">
-                            <p className="text-xs leading-5 text-slate-600">Rechazar descarta un pago aún no conciliado. Anular deja sin efecto una cobranza registrada y, si estaba validada, revierte el monto aplicado al saldo del cliente.</p>
-                            <div className="mt-3 flex flex-wrap justify-end gap-2">
-                                {canReject && (
-                                    <button type="button" onClick={() => startAction('rechazar')} className="rounded-lg border border-rose-300 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-100">Rechazar cobranza</button>
-                                )}
-                                {canAnnul && (
-                                    <button type="button" onClick={() => startAction('anular')} className="rounded-lg bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-200">Anular cobranza</button>
-                                )}
-                            </div>
-                        </section>
-                    )}
-                </footer>
+                        <div className="flex flex-wrap justify-end gap-2">
+                            {canIdentify && (
+                                <button type="button" onClick={() => startAction('identificar')} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Asociar factura</button>
+                            )}
+                            {canValidate && (
+                                <button type="button" onClick={onValidate} className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Validar cobranza</button>
+                            )}
+                        </div>
+                    </footer>
+                )}
             </section>
         </div>
     );
 }
 
-function Detail({ label, value }) {
-    return <div className="rounded-xl border border-slate-200 bg-white p-3">
+function Detail({ label, value, className = '' }) {
+    return <div className={`rounded-xl border border-slate-200 bg-white p-3 ${className}`}>
         <dt className="text-xs font-medium text-slate-500">{label}</dt>
         <dd className="mt-1 break-words text-sm font-semibold text-slate-900">{value}</dd>
     </div>;

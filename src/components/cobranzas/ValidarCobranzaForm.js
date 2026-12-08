@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from 'react';
+import { formatCurrency } from '@/components/cobranzas/CobranzaTable';
+import { CloseIcon } from '@/components/ui/Icons';
 
 export default function ValidarCobranzaForm({ collection, outstandingBalance, onCancel, onSave, onUpload }) {
     const [amount, setAmount] = useState(String(collection.montoValidado ?? collection.montoInformado));
@@ -82,6 +84,3 @@ export default function ValidarCobranzaForm({ collection, outstandingBalance, on
         </form>
     );
 }
-
-function formatCurrency(value) { return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value); }
-function CloseIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18 18 6M6 6l12 12" /></svg>; }
