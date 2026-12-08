@@ -33,11 +33,9 @@ export function addCobranzaBalances(collections) {
         }
 
         for (const collection of saleCollections) {
-            const isSettled = settledCobranzaStatuses.includes(collection.estado?.nombre);
-            const validatedAmount = isSettled ? Number(collection.montoValidado || 0) : 0;
             balancesById.set(collection.idCobranza, {
                 ...balancesById.get(collection.idCobranza),
-                saldoPendiente: Math.max(0, totalFactura - settledTotal + validatedAmount),
+                saldoPendiente: Math.max(0, totalFactura - settledTotal),
             });
         }
     }

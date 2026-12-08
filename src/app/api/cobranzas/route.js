@@ -1,31 +1,16 @@
-import { supabase } from '@/services/supabase';
+import { getServiceSupabase, supabase } from '@/services/supabase';
+import { randomUUID } from 'node:crypto';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
 import { requireAuth } from '@/utils/authServer';
 import { addCobranzaBalances } from '@/utils/cobranzaBalances';
+import { COBRANZA_SELECT } from '@/utils/cobranzaSelect';
+import { RECEIPT_BUCKET, validateCobranzaReceipt } from '@/utils/cobranzaReceipt';
 import { validateCobranzaPayload } from '@/utils/cobranzaValidation';
 import { ROLES } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
 
 const COBRANZAS_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
-
-const collectionFields = `
-    idCobranza,
-    fecha,
-    monto,
-    montoInformado,
-    montoValidado,
-    observaciones,
-    idCliente,
-    idVenta,
-    idMedioPago,
-    idEstadoCobranza,
-    idUsuario,
-    cliente:cliente(idCliente, razonSocial),
-    venta:venta(idVenta, numeroFactura, total),
-    medioPago:medio_pago(idMedioPago, nombre),
-    estado:estado_cobranza(idEstadoCobranza, nombre)
-`;
 
 function databaseError(message, error) {
     if (error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST200') {
@@ -40,7 +25,7 @@ function databaseError(message, error) {
 async function getSale({ idVenta, numeroFactura }) {
     let query = supabase
         .from('venta')
-        .select('idVenta, numeroFactura, idPedido');
+        .select('idVenta, numeroFactura, total, idPedido');
 
     query = idVenta !== undefined
         ? query.eq('idVenta', idVenta)
@@ -58,6 +43,26 @@ async function getSaleClient(idPedido) {
         .maybeSingle();
 }
 
+function parseMultipartPayload(formData) {
+    const payload = {};
+    for (const [key, value] of formData.entries()) {
+        if (key !== 'comprobante') payload[key] = value;
+    }
+
+    for (const field of ['montoInformado', 'idCliente', 'idVenta', 'idMedioPago']) {
+        if (payload[field] !== undefined && payload[field] !== '') {
+            payload[field] = Number(payload[field]);
+        }
+    }
+
+    return payload;
+}
+
+async function removeReceipt(serviceSupabase, path) {
+    const { error } = await serviceSupabase.storage.from(RECEIPT_BUCKET).remove([path]);
+    return error;
+}
+
 export async function GET(request) {
     const auth = await requireAuth(request, { roles: COBRANZAS_ROLES });
     if (auth.errorResponse) return auth.errorResponse;
@@ -65,7 +70,7 @@ export async function GET(request) {
     try {
         const { data, error } = await supabase
             .from('cobranza')
-            .select(collectionFields)
+            .select(COBRANZA_SELECT)
             .order('fecha', { ascending: false })
             .order('idCobranza', { ascending: false });
 
@@ -82,15 +87,29 @@ export async function POST(request) {
     if (auth.errorResponse) return auth.errorResponse;
 
     let payload;
+    let receiptFile = null;
     try {
-        payload = await request.json();
+        if (request.headers.get('content-type')?.includes('multipart/form-data')) {
+            const formData = await request.formData();
+            payload = parseMultipartPayload(formData);
+            const uploadedFile = formData.get('comprobante');
+            if (uploadedFile && typeof uploadedFile !== 'string') receiptFile = uploadedFile;
+        } else {
+            payload = await request.json();
+        }
     } catch {
-        return apiError('El cuerpo de la solicitud debe ser JSON válido.', 400);
+        return apiError('No se pudo leer el formulario de la cobranza.', 400);
     }
 
     const validation = validateCobranzaPayload(payload);
     if (validation.error) {
         return apiError(validation.error, 400, validation.details ?? null);
+    }
+    let receiptExtension;
+    if (receiptFile) {
+        const receiptValidation = await validateCobranzaReceipt(receiptFile);
+        if (receiptValidation.error) return apiError(receiptValidation.error, 400);
+        receiptExtension = receiptValidation.extension;
     }
 
     const input = validation.data;
@@ -101,6 +120,7 @@ export async function POST(request) {
     try {
         let idVenta = input.idVenta ?? null;
         let idCliente = input.idCliente ?? null;
+        let saleRecord = null;
         let estadoNombre = 'No identificada';
 
         if (idVenta !== null || input.numeroFactura !== undefined) {
@@ -111,6 +131,7 @@ export async function POST(request) {
             if (!sale) {
                 return apiError('No se encontró la venta o factura indicada.', 404);
             }
+            saleRecord = sale;
 
             const { data: saleClient, error: clientError } = await getSaleClient(sale.idPedido);
             if (clientError) {
@@ -129,6 +150,32 @@ export async function POST(request) {
             return apiError('La cobranza debe estar asociada a un cliente.', 400);
         }
 
+        const { data: client, error: clientError } = await supabase
+            .from('cliente')
+            .select('idCliente, activo')
+            .eq('idCliente', idCliente)
+            .maybeSingle();
+        if (clientError) return databaseError('Error al consultar el cliente de la cobranza', clientError);
+        if (!client) return apiError('No se encontró el cliente indicado.', 404);
+        if (Number(client.activo) !== 1) {
+            return apiError('No se pueden registrar cobranzas para un cliente inactivo.', 409);
+        }
+
+        if (idVenta !== null) {
+            const { data: existingCollections, error: collectionsError } = await supabase
+                .from('cobranza')
+                .select('montoValidado, estado:estado_cobranza(nombre)')
+                .eq('idVenta', idVenta);
+            if (collectionsError) return databaseError('Error al consultar los pagos de la factura', collectionsError);
+
+            const paidAmount = (existingCollections ?? [])
+                .filter((item) => ['Validada', 'Parcial', 'Con saldo a favor'].includes(item.estado?.nombre))
+                .reduce((total, item) => total + Number(item.montoValidado || 0), 0);
+            if (paidAmount >= Number(saleRecord.total)) {
+                return apiError('La factura seleccionada ya no tiene saldo pendiente.', 409);
+            }
+        }
+
         const { data: collectionStatus, error: statusError } = await supabase
             .from('estado_cobranza')
             .select('idEstadoCobranza')
@@ -138,12 +185,37 @@ export async function POST(request) {
             return apiError('No se encontró el estado de cobranza requerido en el catálogo.', 500, statusError.message);
         }
 
+        let serviceSupabase = null;
+        let comprobantePath = null;
+        if (receiptFile) {
+            if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+                return apiError('La carga segura de comprobantes no está configurada en el servidor.', 503);
+            }
+            try {
+                serviceSupabase = getServiceSupabase();
+            } catch (error) {
+                return apiError('No se pudo inicializar el almacenamiento seguro de comprobantes.', 503, error.message);
+            }
+
+            comprobantePath = `cobranzas/${randomUUID()}.${receiptExtension}`;
+            const { error: uploadError } = await serviceSupabase.storage
+                .from(RECEIPT_BUCKET)
+                .upload(comprobantePath, receiptFile, {
+                    contentType: receiptFile.type,
+                    upsert: false,
+                });
+            if (uploadError) {
+                return apiError('No se pudo guardar el comprobante.', 503, uploadError.message);
+            }
+        }
+
         const insertPayload = {
             ...(input.fecha ? { fecha: input.fecha } : {}),
             monto: input.montoInformado,
             montoInformado: input.montoInformado,
             montoValidado: null,
             observaciones: input.observaciones,
+            comprobantePath,
             idCliente,
             idVenta,
             idMedioPago: input.idMedioPago,
@@ -154,13 +226,24 @@ export async function POST(request) {
         const { data, error } = await supabase
             .from('cobranza')
             .insert(insertPayload)
-            .select(collectionFields)
+            .select(COBRANZA_SELECT)
             .single();
 
         if (error?.code === '23503') {
-            return apiError('El cliente, medio de pago, estado, venta o usuario indicado no existe.', 400);
+            const cleanupError = comprobantePath ? await removeReceipt(serviceSupabase, comprobantePath) : null;
+            return apiError(
+                'El cliente, medio de pago, estado, venta o usuario indicado no existe.',
+                400,
+                cleanupError ? { cleanupError: cleanupError.message } : null
+            );
         }
-        if (error) return databaseError('No se pudo registrar la cobranza', error);
+        if (error) {
+            const cleanupError = comprobantePath ? await removeReceipt(serviceSupabase, comprobantePath) : null;
+            const details = cleanupError
+                ? `${error.message}; tampoco se pudo eliminar el comprobante temporal: ${cleanupError.message}`
+                : error.message;
+            return databaseError('No se pudo registrar la cobranza', { ...error, message: details });
+        }
 
         if (data.idVenta === null) {
             return apiSuccess(addCobranzaBalances([data])[0], 'Cobranza registrada exitosamente', 201);
@@ -168,7 +251,7 @@ export async function POST(request) {
 
         const { data: saleCollections, error: saleCollectionsError } = await supabase
             .from('cobranza')
-            .select(collectionFields)
+            .select(COBRANZA_SELECT)
             .eq('idVenta', data.idVenta);
         if (saleCollectionsError) {
             return databaseError('Error al calcular los saldos de la factura', saleCollectionsError);
