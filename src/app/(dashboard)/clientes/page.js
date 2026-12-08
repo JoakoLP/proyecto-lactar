@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import ClienteForm from '@/components/clientes/ClienteForm';
 import ClienteTable from '@/components/clientes/ClienteTable';
+import { normalizeSearchText } from '@/components/cobranzas/CobranzaTable';
 import SummaryCard, { formatCurrency } from '@/components/ui/SummaryCard';
 import { PlusIcon, SearchIcon, UsersIcon, CheckIcon, AlertIcon, WalletIcon, CloseIcon } from '@/components/ui/Icons';
 import { createCliente, deactivateCliente, getClientes, reactivateCliente, updateCliente } from '@/services/clientes';
@@ -55,10 +56,16 @@ export default function ClientesPage() {
         }
     };
 
-    const filteredClients = useMemo(() => clients.filter((client) => {
-        const matchesSearch = `${client.razonSocial} ${client.cuit}`.toLowerCase().includes(search.toLowerCase());
-        return matchesSearch && (filter === 'Todos' || client.estado === filter);
-    }), [clients, search, filter]);
+    const filteredClients = useMemo(() => {
+        const normalizedSearch = normalizeSearchText(search);
+        const normalizedCuitSearch = normalizedSearch.replace(/-/g, '');
+        return clients.filter((client) => {
+            const matchesSearch = !normalizedSearch
+                || normalizeSearchText(client.razonSocial).includes(normalizedSearch)
+                || (normalizedCuitSearch && client.cuit.includes(normalizedCuitSearch));
+            return matchesSearch && (filter === 'Todos' || client.estado === filter);
+        });
+    }, [clients, search, filter]);
 
     const openCreate = () => { setEditingClient(null); setIsFormOpen(true); };
     const openEdit = (client) => { setEditingClient(client); setIsFormOpen(true); };

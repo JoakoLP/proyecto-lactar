@@ -320,6 +320,7 @@ export default function CobranzasPage() {
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Registro</p>
                                 <h3 id="new-cobranza-title" className="mt-1 text-xl font-bold text-slate-950">Nueva cobranza</h3>
+                                <p className="mt-1 text-sm text-slate-500">Los campos marcados con * son obligatorios.</p>
                             </div>
                             <button type="button" onClick={closeCreateModal} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50" aria-label="Cerrar formulario"><CloseIcon /></button>
                         </div>
@@ -327,7 +328,7 @@ export default function CobranzasPage() {
                         <form onSubmit={handleCreateCollection} className="mt-5 space-y-4" noValidate>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label htmlFor="clienteCobranza" className="block text-sm font-semibold text-slate-700">
-                                    <span className="mb-2 block">Cliente</span>
+                                    <span className="mb-2 block">Cliente <span className="text-red-500">*</span></span>
                                     <select id="clienteCobranza" value={newCollection.idCliente} onChange={(event) => { setNewCollection((current) => ({ ...current, idCliente: event.target.value, idVenta: '' })); loadPendingInvoices(event.target.value); }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" required disabled={isCatalogLoading || clients.length === 0}>
                                         <option value="">Seleccionar cliente</option>
                                         {clients.map((client) => <option key={client.idCliente} value={client.idCliente}>{client.razonSocial}</option>)}
@@ -348,11 +349,11 @@ export default function CobranzasPage() {
 
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label htmlFor="montoCobranza" className="block text-sm font-semibold text-slate-700">
-                                    <span className="mb-2 block">Monto</span>
+                                    <span className="mb-2 block">Monto <span className="text-red-500">*</span></span>
                                     <input id="montoCobranza" type="number" min="0.01" step="0.01" value={newCollection.montoInformado} onChange={(event) => setNewCollection((current) => ({ ...current, montoInformado: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" placeholder="150000" required />
                                 </label>
                                 <label htmlFor="fechaCobranza" className="block text-sm font-semibold text-slate-700">
-                                    <span className="mb-2 block">Fecha</span>
+                                    <span className="mb-2 block">Fecha <span className="text-red-500">*</span></span>
                                     <input id="fechaCobranza" type="date" value={newCollection.fecha} onChange={(event) => setNewCollection((current) => ({ ...current, fecha: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" required />
                                 </label>
                             </div>
@@ -365,7 +366,7 @@ export default function CobranzasPage() {
 
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label htmlFor="medioCobranza" className="block text-sm font-semibold text-slate-700 sm:col-span-2">
-                                    <span className="mb-2 block">Medio de pago</span>
+                                    <span className="mb-2 block">Medio de pago <span className="text-red-500">*</span></span>
                                     <select id="medioCobranza" value={newCollection.idMedioPago} onChange={(event) => setNewCollection((current) => ({ ...current, idMedioPago: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" required disabled={isCatalogLoading || paymentMethods.length === 0}>
                                         <option value="">Seleccionar medio de pago</option>
                                         {paymentMethods.map((method) => <option key={method.idMedioPago} value={method.idMedioPago}>{method.nombre}</option>)}
@@ -373,12 +374,12 @@ export default function CobranzasPage() {
                                 </label>
                             </div>
 
-                            {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{formError}</p>}
-
                             <label htmlFor="observacionesCobranza" className="block text-sm font-semibold text-slate-700">
                                 <span className="mb-2 block">Observaciones</span>
-                                <textarea id="observacionesCobranza" value={newCollection.observaciones} onChange={(event) => setNewCollection((current) => ({ ...current, observaciones: event.target.value }))} rows={4} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" placeholder="Detalle del pago, referencia, comentarios del vendedor..." />
+                                <textarea id="observacionesCobranza" maxLength={200} value={newCollection.observaciones} onChange={(event) => setNewCollection((current) => ({ ...current, observaciones: event.target.value }))} rows={4} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-500 focus-visible:ring-4 focus-visible:ring-blue-100" placeholder="Detalle del pago, referencia, comentarios del vendedor..." />
                             </label>
+
+                            {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{formError}</p>}
 
                             <div className="flex gap-3 border-t border-slate-200 pt-4">
                                 <button type="button" onClick={closeCreateModal} disabled={isSaving} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50">Cancelar</button>
