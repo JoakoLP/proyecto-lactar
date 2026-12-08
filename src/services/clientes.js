@@ -23,6 +23,7 @@ function mapCliente(cliente) {
         telefono: cliente.telefono || '',
         domicilio: cliente.domicilio || '',
         email: cliente.email || '',
+        condicionComercial: cliente.condicionComercial || '',
         saldo: Number(cliente.saldo),
         estado: Number(cliente.activo) === 1 ? 'Activo' : 'Inactivo',
     };
@@ -35,6 +36,7 @@ function toApiPayload(cliente) {
         telefono: cliente.telefono,
         domicilio: cliente.domicilio,
         email: cliente.email,
+        condicionComercial: cliente.condicionComercial || null,
         activo: cliente.estado === 'Inactivo' ? 0 : 1,
     };
 }
@@ -64,6 +66,6 @@ export async function updateCliente(cliente) {
     return mapCliente(updated);
 }
 
-export async function deleteCliente(idCliente) {
+export async function deactivateCliente(idCliente) {
     return requestClientes(`/api/clientes/${idCliente}`, { method: 'DELETE' });
 }

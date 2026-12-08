@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 
-const emptyClient = { razonSocial: '', cuit: '', telefono: '', domicilio: '', email: '' };
+const emptyClient = { razonSocial: '', cuit: '', telefono: '', domicilio: '', email: '', condicionComercial: '', estado: 'Activo' };
 
 export default function ClienteForm({ client, clients, onCancel, onSave }) {
-    const [values, setValues] = useState(client || emptyClient);
+    const [values, setValues] = useState({ ...emptyClient, ...client });
     const [error, setError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
 
@@ -16,8 +16,13 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
 
     const handleSubmit = async (event) => {
         event.preventDefault();
+        const razonSocial = values.razonSocial.trim();
         const normalizedCuit = values.cuit.replace(/-/g, '').trim();
 
+        if (!razonSocial) {
+            setError('La razón social es obligatoria.');
+            return;
+        }
         if (!/^\d{11}$/.test(normalizedCuit)) {
             setError('El CUIT debe contener exactamente 11 números.');
             return;
@@ -33,7 +38,7 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
 
         setIsSaving(true);
         try {
-            await onSave({ ...values, cuit: normalizedCuit, estado: values.estado || 'Activo' });
+            await onSave({ ...values, razonSocial, cuit: normalizedCuit, estado: client ? values.estado || 'Activo' : 'Activo' });
         } catch (saveError) {
             setError(saveError.message || 'No se pudo guardar el cliente.');
         } finally {
@@ -46,7 +51,7 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Directorio</p>
-                    <h3 className="mt-1 text-xl font-bold text-slate-950">{client ? 'Editar cliente' : 'Nuevo cliente'}</h3>
+                    <h3 id="cliente-form-title" className="mt-1 text-xl font-bold text-slate-950">{client ? 'Editar cliente' : 'Nuevo cliente'}</h3>
                     <p className="mt-1 text-sm text-slate-500">Los campos marcados con * son obligatorios.</p>
                 </div>
                 <button type="button" onClick={onCancel} disabled={isSaving} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Cerrar formulario"><CloseIcon /></button>
@@ -74,6 +79,20 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
                     <span className="mb-2 block tracking-[0.01em]">Correo electrónico</span>
                     <input id="email" name="email" type="email" value={values.email} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 placeholder:text-slate-400" placeholder="contacto@empresa.com" />
                 </label>
+                <label htmlFor="condicionComercial" className="block text-sm font-semibold text-slate-700">
+                    <span className="mb-2 block tracking-[0.01em]">Condición comercial</span>
+                    <input id="condicionComercial" name="condicionComercial" maxLength={120} value={values.condicionComercial} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 placeholder:text-slate-400" placeholder="Ej. Pago a 30 días" />
+                    <span className="mt-1 block text-xs font-normal text-slate-500">Dato de referencia que se muestra al registrar una cobranza.</span>
+                </label>
+                {client && (
+                    <label htmlFor="estado" className="block text-sm font-semibold text-slate-700">
+                        <span className="mb-2 block tracking-[0.01em]">Estado</span>
+                        <select id="estado" name="estado" value={values.estado} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100">
+                            <option value="Activo">Activo</option>
+                            <option value="Inactivo">Inactivo</option>
+                        </select>
+                    </label>
+                )}
             </div>
             {error && <p role="alert" aria-live="assertive" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
             <div className="flex gap-3 border-t border-slate-200 pt-4">

@@ -5,12 +5,16 @@ import ClienteForm from '@/components/clientes/ClienteForm';
 import ClienteTable from '@/components/clientes/ClienteTable';
 import SummaryCard, { formatCurrency } from '@/components/ui/SummaryCard';
 import { PlusIcon, SearchIcon, UsersIcon, CheckIcon, AlertIcon, WalletIcon, CloseIcon } from '@/components/ui/Icons';
-import { createCliente, deleteCliente, getClientes, updateCliente } from '@/services/clientes';
+import { createCliente, deactivateCliente, getClientes, updateCliente } from '@/services/clientes';
+import { getCurrentUser } from '@/services/auth';
+import { ROLES } from '@/utils/permissions';
 
 export default function ClientesPage() {
     const [clients, setClients] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
+    const [canManageClients, setCanManageClients] = useState(false);
+    const [permissionError, setPermissionError] = useState('');
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('Todos');
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -30,6 +34,11 @@ export default function ClientesPage() {
             })
             .finally(() => {
                 if (!controller.signal.aborted) setIsLoading(false);
+            });
+        getCurrentUser({ signal: controller.signal })
+            .then((user) => setCanManageClients(user.rol === ROLES.ADMIN))
+            .catch((error) => {
+                if (error.name !== 'AbortError') setPermissionError(error.message);
             });
         return () => controller.abort();
     }, []);
@@ -64,8 +73,10 @@ export default function ClientesPage() {
         setIsDeleting(true);
         setDeleteError('');
         try {
-            await deleteCliente(clientToDelete.id);
-            setClients((current) => current.filter((client) => client.id !== clientToDelete.id));
+            await deactivateCliente(clientToDelete.id);
+            setClients((current) => current.map((client) => client.id === clientToDelete.id
+                ? { ...client, estado: 'Inactivo' }
+                : client));
             if (editingClient && editingClient.id === clientToDelete.id) setIsFormOpen(false);
             setClientToDelete(null);
         } catch (error) {
@@ -98,11 +109,12 @@ export default function ClientesPage() {
                     <h2 className="text-2xl font-bold tracking-tight text-slate-950">Clientes</h2>
                     <p className="mt-1 text-sm text-slate-500">Altas, datos de contacto y saldos.</p>
                 </div>
-                <button onClick={openCreate} disabled={isLoading || Boolean(loadError)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
+                {canManageClients && <button onClick={openCreate} disabled={isLoading || Boolean(loadError)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
                     <PlusIcon /> Nuevo cliente
-                </button>
+                </button>}
             </header>
 
+            {permissionError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudieron verificar los permisos de edición: {permissionError}</p>}
             <div className="grid border-y border-slate-200 bg-white sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard label="Registrados" value={clients.length} detail="clientes" icon={<UsersIcon />} color="blue" />
                 <SummaryCard label="Activos" value={activeCount} detail="clientes" icon={<CheckIcon />} color="green" />
@@ -140,15 +152,15 @@ export default function ClientesPage() {
                 ) : isLoading ? (
                     <p className="px-6 py-16 text-center text-sm text-slate-500" role="status">Cargando clientes...</p>
                 ) : (
-                    <ClienteTable clients={filteredClients} onEdit={openEdit} onDelete={deleteClient} />
+                    <ClienteTable clients={filteredClients} onEdit={openEdit} onDelete={deleteClient} canManage={canManageClients} />
                 )}
             </section>
 
             {isFormOpen && (
-                <div className="fixed inset-0 z-30 flex justify-end bg-slate-950/30 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cliente-form-title">
-                    <aside className="h-full w-full max-w-md overflow-y-auto bg-white p-6 shadow-2xl">
+                <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cliente-form-title">
+                    <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
                         <ClienteForm client={editingClient} clients={clients} onCancel={() => setIsFormOpen(false)} onSave={saveClient} />
-                    </aside>
+                    </div>
                 </div>
             )}
 
@@ -158,20 +170,20 @@ export default function ClientesPage() {
                         <div className="flex items-start justify-between gap-4">
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-red-600">Confirmación</p>
-                                <h3 id="delete-client-title" className="mt-2 text-xl font-bold text-slate-950">Eliminar cliente</h3>
+                                <h3 id="delete-client-title" className="mt-2 text-xl font-bold text-slate-950">Desactivar cliente</h3>
                             </div>
                             <button type="button" onClick={() => setClientToDelete(null)} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200" aria-label="Cerrar confirmación"><CloseIcon /></button>
                         </div>
 
                         <p className="mt-4 text-sm leading-6 text-slate-600">
-                            ¿Seguro que querés eliminar a <span className="font-bold text-slate-900">{clientToDelete.razonSocial}</span>? Esta acción no se puede deshacer desde esta vista.
+                            ¿Seguro que querés desactivar a <span className="font-bold text-slate-900">{clientToDelete.razonSocial}</span>? Podés volver a activarlo desde la edición del cliente.
                         </p>
 
                         {deleteError && <p role="alert" aria-live="assertive" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{deleteError}</p>}
 
                         <div className="mt-6 flex gap-3">
                             <button type="button" onClick={() => setClientToDelete(null)} disabled={isDeleting} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50">Cancelar</button>
-                            <button type="button" onClick={confirmDeleteClient} disabled={isDeleting} className="flex-1 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-red-600/20 transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-wait disabled:opacity-60">{isDeleting ? 'Eliminando...' : 'Eliminar'}</button>
+                            <button type="button" onClick={confirmDeleteClient} disabled={isDeleting} className="flex-1 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-red-600/20 transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-wait disabled:opacity-60">{isDeleting ? 'Desactivando...' : 'Desactivar'}</button>
                         </div>
                     </div>
                 </div>
