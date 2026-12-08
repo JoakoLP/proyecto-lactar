@@ -38,7 +38,7 @@ async function parseUploadedFile(file) {
 
   if (fileName.endsWith(".xlsx") || fileName.endsWith(".xls")) {
     try {
-      const workbook = XLSX.read(buffer, { type: "buffer" });
+      const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
       const firstSheetName = workbook.SheetNames[0];
       if (!firstSheetName) {
         return { error: "El archivo Excel no contiene hojas." };
@@ -95,7 +95,7 @@ async function importClientes(validRows) {
     const { data, error: insertError } = await supabase
       .from("cliente")
       .insert(toInsert)
-      .select("idCliente, razonSocial, cuit, activo");
+      .select("idCliente, razonSocial, cuit, condicionComercial, activo");
 
     if (insertError) {
       return {
@@ -235,6 +235,200 @@ async function importUsuarios(validRows) {
   return { insertados, omitidos, usuariosConPasswordProvisoria };
 }
 
+async function importCobranzas(validRows, idUsuario) {
+  const cuitValues = [...new Set(validRows.map((row) => row.record.cuit))];
+  const invoiceValues = [
+    ...new Set(validRows.map((row) => row.record.numeroFactura).filter(Boolean)),
+  ];
+
+  const [clientesResult, ventasResult, estadosResult] = await Promise.all([
+    supabase.from("cliente").select("idCliente, cuit, activo").in("cuit", cuitValues),
+    invoiceValues.length > 0
+      ? supabase
+          .from("venta")
+          .select("idVenta, numeroFactura, total, idPedido")
+          .in("numeroFactura", invoiceValues)
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("estado_cobranza")
+      .select("idEstadoCobranza, nombre")
+      .in("nombre", ["Pendiente de validación", "No identificada"]),
+  ]);
+
+  if (clientesResult.error) {
+    return {
+      error: "Error al verificar los clientes de las cobranzas.",
+      status: 500,
+      details: clientesResult.error.message,
+    };
+  }
+  if (ventasResult.error) {
+    return {
+      error: "Error al verificar las facturas de las cobranzas.",
+      status: 500,
+      details: ventasResult.error.message,
+    };
+  }
+  if (estadosResult.error) {
+    return {
+      error: "No se pudieron consultar los estados de cobranza.",
+      status: 500,
+      details: estadosResult.error.message,
+    };
+  }
+
+  const estadosByNombre = new Map(
+    (estadosResult.data ?? []).map((estado) => [estado.nombre, estado.idEstadoCobranza])
+  );
+  const idEstadoPendiente = estadosByNombre.get("Pendiente de validación");
+  const idEstadoNoIdentificada = estadosByNombre.get("No identificada");
+  if (!idEstadoPendiente || !idEstadoNoIdentificada) {
+    return {
+      error: "Faltan estados requeridos para importar cobranzas en el catálogo.",
+      status: 500,
+    };
+  }
+
+  const clientesByCuit = new Map(
+    (clientesResult.data ?? []).map((cliente) => [String(cliente.cuit).trim(), cliente])
+  );
+  const ventasByNumeroFactura = new Map(
+    (ventasResult.data ?? []).map((venta) => [venta.numeroFactura, venta])
+  );
+  const pedidoIds = [
+    ...new Set((ventasResult.data ?? []).map((venta) => venta.idPedido).filter(Boolean)),
+  ];
+  const ventaIds = [...new Set((ventasResult.data ?? []).map((venta) => venta.idVenta))];
+
+  let pedidosById = new Map();
+  if (pedidoIds.length > 0) {
+    const { data: pedidos, error: pedidosError } = await supabase
+      .from("pedido")
+      .select("idPedido, idCliente")
+      .in("idPedido", pedidoIds);
+    if (pedidosError) {
+      return {
+        error: "Error al verificar los clientes asociados a las facturas.",
+        status: 500,
+        details: pedidosError.message,
+      };
+    }
+    pedidosById = new Map((pedidos ?? []).map((pedido) => [pedido.idPedido, pedido]));
+  }
+
+  let cobranzasPorVenta = [];
+  if (ventaIds.length > 0) {
+    const { data: cobranzas, error: cobranzasError } = await supabase
+      .from("cobranza")
+      .select("idVenta, montoValidado, estado:estado_cobranza(nombre)")
+      .in("idVenta", ventaIds);
+    if (cobranzasError) {
+      return {
+        error: "Error al verificar los pagos existentes de las facturas.",
+        status: 500,
+        details: cobranzasError.message,
+      };
+    }
+    cobranzasPorVenta = cobranzas ?? [];
+  }
+
+  const estadosConSaldo = new Set(["Validada", "Parcial", "Con saldo a favor"]);
+  const pagosValidadosByVenta = new Map();
+  for (const cobranza of cobranzasPorVenta) {
+    if (!estadosConSaldo.has(cobranza.estado?.nombre)) continue;
+    const total = pagosValidadosByVenta.get(cobranza.idVenta) ?? 0;
+    pagosValidadosByVenta.set(
+      cobranza.idVenta,
+      total + Number(cobranza.montoValidado || 0)
+    );
+  }
+
+  const errors = [];
+  const toInsert = [];
+  for (const row of validRows) {
+    const cliente = clientesByCuit.get(row.record.cuit);
+    if (!cliente) {
+      errors.push({
+        fila: row.fila,
+        campo: "cuit",
+        mensaje: "No existe un cliente registrado con ese CUIT.",
+      });
+      continue;
+    }
+    if (Number(cliente.activo) !== 1) {
+      errors.push({
+        fila: row.fila,
+        campo: "cuit",
+        mensaje: "El CUIT corresponde a un cliente inactivo.",
+      });
+      continue;
+    }
+
+    const venta = row.record.numeroFactura
+      ? ventasByNumeroFactura.get(row.record.numeroFactura)
+      : null;
+    if (row.record.numeroFactura && !venta) {
+      errors.push({
+        fila: row.fila,
+        campo: "numeroFactura",
+        mensaje: "No existe una venta con ese número de factura.",
+      });
+      continue;
+    }
+    if (
+      venta &&
+      (pagosValidadosByVenta.get(venta.idVenta) ?? 0) >= Number(venta.total)
+    ) {
+      errors.push({
+        fila: row.fila,
+        campo: "numeroFactura",
+        mensaje: "La factura seleccionada ya no tiene saldo pendiente.",
+      });
+      continue;
+    }
+
+    const pedido = venta?.idPedido ? pedidosById.get(venta.idPedido) : null;
+    if (pedido && pedido.idCliente !== cliente.idCliente) {
+      errors.push({
+        fila: row.fila,
+        campo: "cuit",
+        mensaje: "El CUIT no coincide con el cliente asociado a la factura.",
+      });
+      continue;
+    }
+
+    toInsert.push({
+      fecha: row.record.fecha,
+      monto: row.record.montoInformado,
+      montoInformado: row.record.montoInformado,
+      montoValidado: null,
+      observaciones: row.record.observaciones,
+      idCliente: cliente.idCliente,
+      idVenta: venta?.idVenta ?? null,
+      idMedioPago: row.record.idMedioPago,
+      idEstadoCobranza: venta ? idEstadoPendiente : idEstadoNoIdentificada,
+      idUsuario,
+    });
+  }
+
+  if (errors.length > 0) return { validationErrors: errors };
+
+  const { data, error } = await supabase
+    .from("cobranza")
+    .insert(toInsert)
+    .select("idCobranza, fecha, montoInformado");
+
+  if (error) {
+    return {
+      error: "No se pudieron importar las cobranzas.",
+      status: error.code === "23503" ? 400 : 500,
+      details: error.message,
+    };
+  }
+
+  return { insertados: data ?? [], omitidos: [] };
+}
+
 export async function POST(request) {
   const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
   if (auth.errorResponse) return auth.errorResponse;
@@ -295,6 +489,23 @@ export async function POST(request) {
         (roles ?? []).map((r) => [r.nombre.toLowerCase(), r.idRol])
       );
       context.rolesById = new Map((roles ?? []).map((r) => [r.idRol, r.nombre]));
+    } else if (entidad === "cobranzas") {
+      const { data: mediosPago, error: mediosPagoError } = await supabase
+        .from("medio_pago")
+        .select("idMedioPago, nombre");
+      if (mediosPagoError) {
+        return apiError(
+          "No se pudieron consultar los medios de pago configurados.",
+          500,
+          mediosPagoError.message
+        );
+      }
+      context.mediosPagoByNombre = new Map(
+        (mediosPago ?? []).map((medio) => [
+          medio.nombre.toLowerCase(),
+          medio.idMedioPago,
+        ])
+      );
     }
 
     const { validRows, errors, structureError } = validateImportRows(
@@ -329,8 +540,22 @@ export async function POST(request) {
       result = await importClientes(validRows);
     } else if (entidad === "productos") {
       result = await importProductos(validRows);
-    } else {
+    } else if (entidad === "usuarios") {
       result = await importUsuarios(validRows);
+    } else {
+      result = await importCobranzas(validRows, auth.user.idUsuario);
+    }
+
+    if (result.validationErrors?.length > 0) {
+      return apiError(
+        `Se encontraron ${result.validationErrors.length} error(es) al verificar los clientes o facturas. No se importó ninguna cobranza.`,
+        400,
+        {
+          totalFilas: parsed.rows.length,
+          totalErrores: result.validationErrors.length,
+          errores: result.validationErrors.slice(0, 50),
+        }
+      );
     }
 
     if (result.error) {
@@ -341,11 +566,13 @@ export async function POST(request) {
     const omitidosCount = result.omitidos.length;
 
     const mensaje =
-      insertadosCount > 0
-        ? `Importación de ${entidad} completada: ${insertadosCount} registro(s) insertado(s)${
-            omitidosCount > 0 ? ` y ${omitidosCount} omitido(s) por existir previamente` : ""
-          }.`
-        : `No se insertaron registros nuevos: los ${omitidosCount} registro(s) del archivo ya existían en la base de datos.`;
+      entidad === "cobranzas"
+        ? `Se importaron ${insertadosCount} cobranza(s) para revisión. No se modificaron los saldos de los clientes.`
+        : insertadosCount > 0
+          ? `Importación de ${entidad} completada: ${insertadosCount} registro(s) insertado(s)${
+              omitidosCount > 0 ? ` y ${omitidosCount} omitido(s) por existir previamente` : ""
+            }.`
+          : `No se insertaron registros nuevos: los ${omitidosCount} registro(s) del archivo ya existían en la base de datos.`;
 
     return apiSuccess(
       {

@@ -4,6 +4,7 @@ const editableFields = new Set([
   "domicilio",
   "telefono",
   "email",
+  "condicionComercial",
   "activo",
 ]);
 
@@ -29,7 +30,7 @@ export function validateClientePayload(payload, { partial = false } = {}) {
   const cliente = {};
   const fields = partial
     ? Object.keys(payload)
-    : ["razonSocial", "cuit", "domicilio", "telefono", "email", "activo"];
+    : ["razonSocial", "cuit", "domicilio", "telefono", "email", "condicionComercial", "activo"];
 
   for (const field of fields) {
     if (!(field in payload)) {
@@ -38,7 +39,7 @@ export function validateClientePayload(payload, { partial = false } = {}) {
         cliente.activo = 1;
         continue;
       }
-      if (field === "domicilio" || field === "telefono" || field === "email") {
+      if (field === "domicilio" || field === "telefono" || field === "email" || field === "condicionComercial") {
         cliente[field] = null;
         continue;
       }
@@ -106,6 +107,18 @@ export function validateClientePayload(payload, { partial = false } = {}) {
         return { error: "El correo electrónico no es válido." };
       }
       cliente.email = value.trim();
+      continue;
+    }
+
+    if (field === "condicionComercial") {
+      if (value === null || value === "") {
+        cliente.condicionComercial = null;
+        continue;
+      }
+      if (typeof value !== "string" || value.trim().length > 120) {
+        return { error: "La condición comercial debe ser texto de hasta 120 caracteres." };
+      }
+      cliente.condicionComercial = value.trim();
       continue;
     }
 

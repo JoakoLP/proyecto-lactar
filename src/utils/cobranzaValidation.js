@@ -72,7 +72,6 @@ export function validateCobranzaPayload(payload) {
             return { error: 'Las observaciones deben ser texto de hasta 200 caracteres.' };
         }
     }
-
     return {
         data: {
             fecha: payload.fecha,
@@ -91,7 +90,8 @@ export function validateCobranzaValidationPayload(payload) {
         return { error: 'El cuerpo de la solicitud debe ser un objeto JSON.' };
     }
 
-    const unknownFields = Object.keys(payload).filter((field) => field !== 'montoValidado');
+    const allowedFields = new Set(['montoValidado']);
+    const unknownFields = Object.keys(payload).filter((field) => !allowedFields.has(field));
     if (unknownFields.length > 0) {
         return {
             error: 'La solicitud contiene campos no permitidos.',
@@ -103,5 +103,36 @@ export function validateCobranzaValidationPayload(payload) {
         return { error: 'El monto validado debe ser mayor a cero y tener hasta dos decimales.' };
     }
 
-    return { data: { montoValidado: payload.montoValidado } };
+    const data = { montoValidado: payload.montoValidado };
+    return { data };
+}
+
+export function validateCobranzaActionPayload(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { error: 'El cuerpo de la solicitud debe ser un objeto JSON.' };
+    }
+
+    if (payload.accion === 'identificar') {
+        const unknownFields = Object.keys(payload).filter((field) => !['accion', 'idVenta'].includes(field));
+        if (unknownFields.length > 0) {
+            return { error: 'La solicitud contiene campos no permitidos.', details: unknownFields };
+        }
+        if (!positiveInteger(payload.idVenta)) {
+            return { error: 'Seleccioná una factura válida para identificar la cobranza.' };
+        }
+        return { data: { accion: 'identificar', idVenta: payload.idVenta } };
+    }
+
+    if (payload.accion === 'rechazar' || payload.accion === 'anular') {
+        const unknownFields = Object.keys(payload).filter((field) => !['accion', 'motivo'].includes(field));
+        if (unknownFields.length > 0) {
+            return { error: 'La solicitud contiene campos no permitidos.', details: unknownFields };
+        }
+        if (typeof payload.motivo !== 'string' || !payload.motivo.trim() || payload.motivo.trim().length > 200) {
+            return { error: 'El motivo es obligatorio y no puede superar los 200 caracteres.' };
+        }
+        return { data: { accion: payload.accion, motivo: payload.motivo.trim() } };
+    }
+
+    return { error: 'La acción solicitada no es válida.' };
 }

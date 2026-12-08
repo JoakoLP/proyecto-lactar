@@ -71,7 +71,7 @@ export default function ImportacionPage() {
             reader.onload = (e) => {
                 try {
                     const data = new Uint8Array(e.target.result);
-                    const workbook = XLSX.read(data, { type: "array" });
+                    const workbook = XLSX.read(data, { type: "array", cellDates: true });
                     const firstSheetName = workbook.SheetNames[0];
                     const worksheet = workbook.Sheets[firstSheetName];
                     const json = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
@@ -146,6 +146,9 @@ export default function ImportacionPage() {
         maxSize: MAX_FILE_SIZE_BYTES,
     });
 
+    const formatPreviewValue = (value) =>
+        value instanceof Date ? value.toLocaleDateString("es-AR") : String(value);
+
     const handleLimpiar = () => {
         setArchivo(null);
         setDatosPreview([]);
@@ -219,7 +222,10 @@ export default function ImportacionPage() {
                             </p>
                             <p className="text-xs text-green-800 mt-1">
                                 Filas procesadas: {resultadoImportacion.data.totalFilas} · Insertados:{" "}
-                                <strong>{resultadoImportacion.data.insertados}</strong> · Omitidos (ya existentes):{" "}
+                                <strong>{resultadoImportacion.data.insertados}</strong> ·{" "}
+                                {resultadoImportacion.data.entidad === "cobranzas"
+                                    ? "Omitidos:"
+                                    : "Omitidos (ya existentes):"}{" "}
                                 <strong>{resultadoImportacion.data.omitidos}</strong>
                             </p>
                             {resultadoImportacion.data.usuariosConPasswordProvisoria > 0 && (
@@ -274,6 +280,7 @@ export default function ImportacionPage() {
                             <option value="clientes">Clientes</option>
                             <option value="usuarios">Usuarios</option>
                             <option value="productos">Productos</option>
+                            <option value="cobranzas">Cobranzas</option>
                         </select>
                         <p className="text-xs text-gray-500 mt-2">
                             Se verifica automáticamente que las columnas del archivo coincidan con el esquema de {entidad}.
@@ -427,8 +434,8 @@ export default function ImportacionPage() {
                                             <tr key={rowIndex} className="hover:bg-gray-50">
                                                 {columnas.map((col, colIndex) => (
                                                     <td key={colIndex} className="px-6 py-3 text-gray-700 whitespace-nowrap">
-                                                        {fila[col] !== undefined && String(fila[col]).trim() !== "" ? (
-                                                            String(fila[col])
+                                                        {fila[col] !== undefined && formatPreviewValue(fila[col]).trim() !== "" ? (
+                                                            formatPreviewValue(fila[col])
                                                         ) : (
                                                             <span className="text-gray-400 italic">Vacío</span>
                                                         )}

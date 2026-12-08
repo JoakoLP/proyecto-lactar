@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from 'react';
+import { formatCurrency } from '@/components/cobranzas/CobranzaTable';
+import { CloseIcon } from '@/components/ui/Icons';
 
-export default function ValidarCobranzaForm({ collection, outstandingBalance, onCancel, onSave }) {
+export default function ValidarCobranzaForm({ collection, outstandingBalance, onCancel, onSave, onUpload }) {
     const [amount, setAmount] = useState(String(collection.montoValidado ?? collection.montoInformado));
     const [error, setError] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+    const [receipt, setReceipt] = useState(null);
+    const [hasReceipt, setHasReceipt] = useState(collection.tieneComprobante);
 
     const handleSubmit = async (event) => {
         event.preventDefault();
@@ -18,6 +22,11 @@ export default function ValidarCobranzaForm({ collection, outstandingBalance, on
 
         setIsSaving(true);
         try {
+            if (receipt && !hasReceipt) {
+                await onUpload(collection.id, receipt);
+                setHasReceipt(true);
+                setReceipt(null);
+            }
             await onSave({ ...collection, montoValidado: validatedAmount });
         } catch (saveError) {
             setError(saveError.message || 'No se pudo validar la cobranza.');
@@ -53,6 +62,18 @@ export default function ValidarCobranzaForm({ collection, outstandingBalance, on
                 <input id="montoValidado" type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(''); }} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 placeholder:text-slate-400" autoFocus aria-required="true" />
             </label>
 
+            <div className="rounded-xl border border-slate-200 p-4">
+                {hasReceipt ? (
+                    <p className="text-sm text-emerald-700">Hay un comprobante adjunto a esta cobranza.</p>
+                ) : (
+                    <label htmlFor="comprobanteValidacion" className="block text-sm font-semibold text-slate-700">
+                        <span className="mb-2 block">Adjuntar comprobante (opcional)</span>
+                        <input id="comprobanteValidacion" type="file" accept="application/pdf,image/jpeg,image/png" onChange={(event) => setReceipt(event.target.files?.[0] || null)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700" />
+                        <span className="mt-1 block text-xs font-normal text-slate-500">PDF, JPG o PNG · máximo 5 MB</span>
+                    </label>
+                )}
+            </div>
+
             <p className="text-xs leading-5 text-slate-500">Se calcula el estado y el saldo a favor al guardar, considerando todos los pagos conciliados de esta factura.</p>
             {error && <p role="alert" aria-live="assertive" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
 
@@ -63,6 +84,3 @@ export default function ValidarCobranzaForm({ collection, outstandingBalance, on
         </form>
     );
 }
-
-function formatCurrency(value) { return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(value); }
-function CloseIcon() { return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18 18 6M6 6l12 12" /></svg>; }
