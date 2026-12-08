@@ -15,7 +15,7 @@ async function getCobranzaId(context) {
 }
 
 export async function GET(request, context) {
-    const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
+    const auth = await requireAuth(request, { roles: [ROLES.ADMIN, ROLES.VENDEDOR] });
     if (auth.errorResponse) return auth.errorResponse;
 
     const idCobranza = await getCobranzaId(context);

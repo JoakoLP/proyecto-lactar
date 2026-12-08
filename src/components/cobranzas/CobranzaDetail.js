@@ -170,7 +170,7 @@ export default function CobranzaDetail({
                         )}
                     </section>
 
-                    {collection.tieneComprobante && canManage && (
+                    {collection.tieneComprobante && (
                         <section className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <h4 className="text-sm font-bold text-blue-950">Comprobante adjunto</h4>
