@@ -37,7 +37,6 @@ function toApiPayload(cliente) {
         domicilio: cliente.domicilio,
         email: cliente.email,
         condicionComercial: cliente.condicionComercial || null,
-        activo: cliente.estado === 'Inactivo' ? 0 : 1,
     };
 }
 
@@ -68,4 +67,14 @@ export async function updateCliente(cliente) {
 
 export async function deactivateCliente(idCliente) {
     return requestClientes(`/api/clientes/${idCliente}`, { method: 'DELETE' });
+}
+
+export async function reactivateCliente(idCliente) {
+    const updated = await requestClientes(`/api/clientes/${idCliente}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activo: 1 }),
+    });
+
+    return mapCliente(updated);
 }

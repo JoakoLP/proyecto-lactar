@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { CloseIcon } from '@/components/ui/Icons';
 
-const emptyClient = { razonSocial: '', cuit: '', telefono: '', domicilio: '', email: '', condicionComercial: '', estado: 'Activo' };
+const emptyClient = { razonSocial: '', cuit: '', telefono: '', domicilio: '', email: '', condicionComercial: '' };
 
 export default function ClienteForm({ client, clients, onCancel, onSave }) {
     const [values, setValues] = useState({ ...emptyClient, ...client });
@@ -40,7 +40,7 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
 
         setIsSaving(true);
         try {
-            await onSave({ ...values, razonSocial, cuit: normalizedCuit, telefono, estado: client ? values.estado || 'Activo' : 'Activo' });
+            await onSave({ ...values, razonSocial, cuit: normalizedCuit, telefono });
         } catch (saveError) {
             setError(saveError.message || 'No se pudo guardar el cliente.');
         } finally {
@@ -86,15 +86,6 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
                     <input id="condicionComercial" name="condicionComercial" maxLength={120} value={values.condicionComercial} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 placeholder:text-slate-400" placeholder="Ej. Pago a 30 días" />
                     <span className="mt-1 block text-xs font-normal text-slate-500">Dato de referencia que se muestra al registrar una cobranza.</span>
                 </label>
-                {client && (
-                    <label htmlFor="estado" className="block text-sm font-semibold text-slate-700">
-                        <span className="mb-2 block tracking-[0.01em]">Estado</span>
-                        <select id="estado" name="estado" value={values.estado} onChange={handleChange} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm transition focus:border-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-100">
-                            <option value="Activo">Activo</option>
-                            <option value="Inactivo">Inactivo</option>
-                        </select>
-                    </label>
-                )}
             </div>
             {error && <p role="alert" aria-live="assertive" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{error}</p>}
             <div className="flex gap-3 border-t border-slate-200 pt-4">

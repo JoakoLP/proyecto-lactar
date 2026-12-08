@@ -5,7 +5,7 @@ import ClienteForm from '@/components/clientes/ClienteForm';
 import ClienteTable from '@/components/clientes/ClienteTable';
 import SummaryCard, { formatCurrency } from '@/components/ui/SummaryCard';
 import { PlusIcon, SearchIcon, UsersIcon, CheckIcon, AlertIcon, WalletIcon, CloseIcon } from '@/components/ui/Icons';
-import { createCliente, deactivateCliente, getClientes, updateCliente } from '@/services/clientes';
+import { createCliente, deactivateCliente, getClientes, reactivateCliente, updateCliente } from '@/services/clientes';
 import { getCurrentUser } from '@/services/auth';
 import { ROLES } from '@/utils/permissions';
 
@@ -19,9 +19,9 @@ export default function ClientesPage() {
     const [filter, setFilter] = useState('Todos');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingClient, setEditingClient] = useState(null);
-    const [clientToDelete, setClientToDelete] = useState(null);
-    const [deleteError, setDeleteError] = useState('');
-    const [isDeleting, setIsDeleting] = useState(false);
+    const [clientToToggle, setClientToToggle] = useState(null);
+    const [statusError, setStatusError] = useState('');
+    const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -62,27 +62,34 @@ export default function ClientesPage() {
 
     const openCreate = () => { setEditingClient(null); setIsFormOpen(true); };
     const openEdit = (client) => { setEditingClient(client); setIsFormOpen(true); };
-    const deleteClient = (clientId) => {
-        const client = clients.find((item) => item.id === clientId);
-        setDeleteError('');
-        setClientToDelete(client || null);
+    const requestStatusChange = (client) => {
+        setStatusError('');
+        setClientToToggle(client || null);
     };
 
-    const confirmDeleteClient = async () => {
-        if (!clientToDelete) return;
-        setIsDeleting(true);
-        setDeleteError('');
+    const confirmStatusChange = async () => {
+        if (!clientToToggle) return;
+        const isDeactivating = clientToToggle.estado === 'Activo';
+        setIsUpdatingStatus(true);
+        setStatusError('');
         try {
-            await deactivateCliente(clientToDelete.id);
-            setClients((current) => current.map((client) => client.id === clientToDelete.id
-                ? { ...client, estado: 'Inactivo' }
-                : client));
-            if (editingClient && editingClient.id === clientToDelete.id) setIsFormOpen(false);
-            setClientToDelete(null);
+            if (isDeactivating) {
+                await deactivateCliente(clientToToggle.id);
+                setClients((current) => current.map((client) => client.id === clientToToggle.id
+                    ? { ...client, estado: 'Inactivo' }
+                    : client));
+            } else {
+                const updatedClient = await reactivateCliente(clientToToggle.id);
+                setClients((current) => current.map((client) => client.id === updatedClient.id
+                    ? updatedClient
+                    : client));
+            }
+            if (editingClient && editingClient.id === clientToToggle.id) setIsFormOpen(false);
+            setClientToToggle(null);
         } catch (error) {
-            setDeleteError(error.message || 'No se pudo desactivar el cliente.');
+            setStatusError(error.message || (isDeactivating ? 'No se pudo desactivar el cliente.' : 'No se pudo reactivar el cliente.'));
         } finally {
-            setIsDeleting(false);
+            setIsUpdatingStatus(false);
         }
     };
 
@@ -115,7 +122,7 @@ export default function ClientesPage() {
             </header>
 
             {permissionError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pudieron verificar los permisos de edición: {permissionError}</p>}
-            <div className="grid border-y border-slate-200 bg-white sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard label="Registrados" value={clients.length} detail="clientes" icon={<UsersIcon />} color="blue" />
                 <SummaryCard label="Activos" value={activeCount} detail="clientes" icon={<CheckIcon />} color="green" />
                 <SummaryCard label="Con deuda" value={withBalance} detail="para revisar" icon={<AlertIcon />} color="amber" />
@@ -152,7 +159,7 @@ export default function ClientesPage() {
                 ) : isLoading ? (
                     <p className="px-6 py-16 text-center text-sm text-slate-500" role="status">Cargando clientes...</p>
                 ) : (
-                    <ClienteTable clients={filteredClients} onEdit={openEdit} onDelete={deleteClient} canManage={canManageClients} />
+                    <ClienteTable clients={filteredClients} onEdit={openEdit} onToggleStatus={requestStatusChange} canManage={canManageClients} />
                 )}
             </section>
 
@@ -164,26 +171,43 @@ export default function ClientesPage() {
                 </div>
             )}
 
-            {clientToDelete && (
-                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
+            {clientToToggle && (
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="toggle-client-title">
                     <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <p className="text-xs font-bold uppercase tracking-[0.16em] text-red-600">Confirmación</p>
-                                <h3 id="delete-client-title" className="mt-2 text-xl font-bold text-slate-950">Desactivar cliente</h3>
+                                <p className={`text-xs font-bold uppercase tracking-[0.16em] ${clientToToggle.estado === 'Activo' ? 'text-red-600' : 'text-emerald-600'}`}>Confirmación</p>
+                                <h3 id="toggle-client-title" className="mt-2 text-xl font-bold text-slate-950">
+                                    {clientToToggle.estado === 'Activo' ? 'Desactivar cliente' : 'Reactivar cliente'}
+                                </h3>
                             </div>
-                            <button type="button" onClick={() => setClientToDelete(null)} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200" aria-label="Cerrar confirmación"><CloseIcon /></button>
+                            <button type="button" onClick={() => setClientToToggle(null)} disabled={isUpdatingStatus} className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50" aria-label="Cerrar confirmación"><CloseIcon /></button>
                         </div>
 
                         <p className="mt-4 text-sm leading-6 text-slate-600">
-                            ¿Seguro que querés desactivar a <span className="font-bold text-slate-900">{clientToDelete.razonSocial}</span>? Podés volver a activarlo desde la edición del cliente.
+                            {clientToToggle.estado === 'Activo'
+                                ? <>¿Seguro que querés desactivar a <span className="font-bold text-slate-900">{clientToToggle.razonSocial}</span>? Quedará inactivo y no podrá recibir nuevas cobranzas hasta reactivarlo.</>
+                                : <>¿Seguro que querés reactivar a <span className="font-bold text-slate-900">{clientToToggle.razonSocial}</span>? Volverá a figurar como cliente activo.</>}
                         </p>
 
-                        {deleteError && <p role="alert" aria-live="assertive" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{deleteError}</p>}
+                        {statusError && <p role="alert" aria-live="assertive" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{statusError}</p>}
 
                         <div className="mt-6 flex gap-3">
-                            <button type="button" onClick={() => setClientToDelete(null)} disabled={isDeleting} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50">Cancelar</button>
-                            <button type="button" onClick={confirmDeleteClient} disabled={isDeleting} className="flex-1 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-red-600/20 transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-wait disabled:opacity-60">{isDeleting ? 'Desactivando...' : 'Desactivar'}</button>
+                            <button type="button" onClick={() => setClientToToggle(null)} disabled={isUpdatingStatus} className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50">Cancelar</button>
+                            <button
+                                type="button"
+                                onClick={confirmStatusChange}
+                                disabled={isUpdatingStatus}
+                                className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-wait disabled:opacity-60 ${
+                                    clientToToggle.estado === 'Activo'
+                                        ? 'bg-red-600 shadow-red-600/20 hover:bg-red-700 focus-visible:ring-red-200'
+                                        : 'bg-emerald-600 shadow-emerald-600/20 hover:bg-emerald-700 focus-visible:ring-emerald-200'
+                                }`}
+                            >
+                                {isUpdatingStatus
+                                    ? (clientToToggle.estado === 'Activo' ? 'Desactivando...' : 'Reactivando...')
+                                    : (clientToToggle.estado === 'Activo' ? 'Desactivar' : 'Reactivar')}
+                            </button>
                         </div>
                     </div>
                 </div>
