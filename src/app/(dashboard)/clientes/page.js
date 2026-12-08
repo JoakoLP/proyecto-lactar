@@ -80,7 +80,7 @@ export default function ClientesPage() {
             if (editingClient && editingClient.id === clientToDelete.id) setIsFormOpen(false);
             setClientToDelete(null);
         } catch (error) {
-            setDeleteError(error.message || 'No se pudo eliminar el cliente.');
+            setDeleteError(error.message || 'No se pudo desactivar el cliente.');
         } finally {
             setIsDeleting(false);
         }
@@ -165,7 +165,7 @@ export default function ClientesPage() {
             )}
 
             {clientToDelete && (
-                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
                     <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                         <div className="flex items-start justify-between gap-4">
                             <div>

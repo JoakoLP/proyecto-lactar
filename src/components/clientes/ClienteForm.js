@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { CloseIcon } from '@/components/ui/Icons';
 
 const emptyClient = { razonSocial: '', cuit: '', telefono: '', domicilio: '', email: '', condicionComercial: '', estado: 'Activo' };
 
@@ -18,6 +19,7 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
         event.preventDefault();
         const razonSocial = values.razonSocial.trim();
         const normalizedCuit = values.cuit.replace(/-/g, '').trim();
+        const telefono = values.telefono.trim();
 
         if (!razonSocial) {
             setError('La razón social es obligatoria.');
@@ -27,8 +29,8 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
             setError('El CUIT debe contener exactamente 11 números.');
             return;
         }
-        if (values.telefono && !/^\d+$/.test(values.telefono.trim())) {
-            setError('El teléfono solo puede contener números.');
+        if (telefono && !/^\d{1,20}$/.test(telefono)) {
+            setError('El teléfono debe contener solo números y hasta 20 dígitos.');
             return;
         }
         if (clients.some((item) => item.cuit === normalizedCuit && item.id !== values.id)) {
@@ -38,7 +40,7 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
 
         setIsSaving(true);
         try {
-            await onSave({ ...values, razonSocial, cuit: normalizedCuit, estado: client ? values.estado || 'Activo' : 'Activo' });
+            await onSave({ ...values, razonSocial, cuit: normalizedCuit, telefono, estado: client ? values.estado || 'Activo' : 'Activo' });
         } catch (saveError) {
             setError(saveError.message || 'No se pudo guardar el cliente.');
         } finally {
@@ -101,8 +103,4 @@ export default function ClienteForm({ client, clients, onCancel, onSave }) {
             </div>
         </form>
     );
-}
-
-function CloseIcon() {
-    return <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18 18 6M6 6l12 12" /></svg>;
 }
