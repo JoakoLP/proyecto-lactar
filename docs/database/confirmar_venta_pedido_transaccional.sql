@@ -11,6 +11,8 @@ AS $$
 DECLARE
     v_estado_actual TEXT;
     v_id_estado_confirmado INT;
+    v_id_estado_lote_disponible INT;
+    v_id_estado_lote_agotado INT;
     v_total NUMERIC;
     v_lote RECORD;
     v_id_venta INT;
@@ -63,6 +65,23 @@ BEGIN
         RAISE EXCEPTION USING
             ERRCODE = 'P3006',
             MESSAGE = 'El estado Confirmado no está configurado.';
+    END IF;
+
+    SELECT estado."idEstadoLote"
+    INTO v_id_estado_lote_disponible
+    FROM public.estado_lote AS estado
+    WHERE estado."nombre" = 'Disponible';
+
+    SELECT estado."idEstadoLote"
+    INTO v_id_estado_lote_agotado
+    FROM public.estado_lote AS estado
+    WHERE estado."nombre" = 'Agotado';
+
+    IF v_id_estado_lote_disponible IS NULL
+       OR v_id_estado_lote_agotado IS NULL THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3006',
+            MESSAGE = 'Los estados de lote Disponible y Agotado no están configurados.';
     END IF;
 
     IF NOT EXISTS (
@@ -178,7 +197,13 @@ BEGIN
 
         UPDATE public.lote
         SET "kilosDisponibles" =
-            COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido
+            COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido,
+            "idEstadoLote" = CASE
+                WHEN COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido = 0
+                     AND "idEstadoLote" = v_id_estado_lote_disponible
+                THEN v_id_estado_lote_agotado
+                ELSE "idEstadoLote"
+            END
         WHERE "codigoLote" = v_lote."codigoLote";
     END LOOP;
 
