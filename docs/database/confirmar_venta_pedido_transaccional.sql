@@ -1,4 +1,5 @@
--- Confirma una venta y descuenta sus lotes en una sola transaccion.
+-- Confirma una venta, descuenta sus lotes y registra la deuda en cliente.saldo
+-- (un saldo negativo representa deuda) en una sola transaccion.
 -- Aplicar despues de crear las tablas y cargar los estados de pedido.
 
 CREATE OR REPLACE FUNCTION public.confirmar_venta_pedido_transaccional(
@@ -14,6 +15,8 @@ DECLARE
     v_id_estado_lote_disponible INT;
     v_id_estado_lote_agotado INT;
     v_total NUMERIC;
+    v_id_cliente INT;
+    v_saldo_cliente NUMERIC;
     v_lote RECORD;
     v_id_venta INT;
     v_numero_factura VARCHAR(20);
@@ -158,6 +161,29 @@ BEGIN
             MESSAGE = 'El total de la venta supera el máximo permitido.';
     END IF;
 
+    SELECT pedido."idCliente"
+    INTO v_id_cliente
+    FROM public.pedido AS pedido
+    WHERE pedido."idPedido" = p_id_pedido;
+
+    SELECT COALESCE(cliente."saldo", 0)
+    INTO v_saldo_cliente
+    FROM public.cliente AS cliente
+    WHERE cliente."idCliente" = v_id_cliente
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3006',
+            MESSAGE = 'No se encontró el cliente del pedido.';
+    END IF;
+
+    IF v_saldo_cliente - v_total < -99999999.99 THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3005',
+            MESSAGE = 'El saldo del cliente superaría el máximo permitido.';
+    END IF;
+
     FOR v_lote IN
         SELECT
             lote."codigoLote",
@@ -226,6 +252,10 @@ BEGIN
         v_id_venta,
         v_fecha_venta,
         v_total;
+
+    UPDATE public.cliente
+    SET "saldo" = COALESCE("saldo", 0) - v_total
+    WHERE "idCliente" = v_id_cliente;
 
     UPDATE public.pedido
     SET "idEstadoPedido" = v_id_estado_confirmado
