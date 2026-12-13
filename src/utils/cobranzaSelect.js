@@ -1,0 +1,20 @@
+export const COBRANZA_SELECT = `
+    idCobranza,
+    fecha,
+    monto,
+    montoInformado,
+    montoValidado,
+    observaciones,
+    comprobantePath,
+    motivoGestion,
+    idCliente,
+    idVenta,
+    idMedioPago,
+    idEstadoCobranza,
+    idUsuario,
+    cliente:cliente(idCliente, razonSocial, condicionComercial),
+    venta:venta(idVenta, numeroFactura, total),
+    medioPago:medio_pago(idMedioPago, nombre),
+    estado:estado_cobranza(idEstadoCobranza, nombre),
+    registrante:usuario!cobranza_idUsuario_fkey(idUsuario, nombre, apellido)
+`;

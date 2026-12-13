@@ -13,7 +13,7 @@ export async function GET(request) {
         const [clientsResult, paymentMethodsResult] = await Promise.all([
             supabase
                 .from('cliente')
-                .select('idCliente, razonSocial')
+                .select('idCliente, razonSocial, condicionComercial')
                 .eq('activo', 1)
                 .order('razonSocial', { ascending: true }),
             supabase

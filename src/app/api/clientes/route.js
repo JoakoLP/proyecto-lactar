@@ -6,10 +6,10 @@ import { ROLES } from "@/utils/permissions";
 
 export const dynamic = "force-dynamic";
 
-const CLIENTES_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
+const CLIENTES_READ_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
 
 export async function GET(request) {
-  const auth = await requireAuth(request, { roles: CLIENTES_ROLES });
+  const auth = await requireAuth(request, { roles: CLIENTES_READ_ROLES });
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
@@ -29,7 +29,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  const auth = await requireAuth(request, { roles: CLIENTES_ROLES });
+  const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
   if (auth.errorResponse) return auth.errorResponse;
 
   let payload;
@@ -47,7 +47,7 @@ export async function POST(request) {
   try {
     const { data, error } = await supabase
       .from("cliente")
-      .insert(validation.data)
+      .insert({ ...validation.data, activo: 1 })
       .select("*")
       .single();
 

@@ -17,6 +17,7 @@ const ESTRUCTURAS = {
                 domicilio: "Av. Siempreviva 123 - Quilmes",
                 telefono: "01145678901",
                 email: "contacto@lacteosdelsur.com",
+                condicionComercial: "Cuenta corriente a 30 días",
                 activo: true,
                 saldo: 0.0,
             },
@@ -27,6 +28,7 @@ const ESTRUCTURAS = {
             { nombre: "domicilio", tipo: "Texto (máx. 120)", requerido: false, ej: "Av. Siempreviva 123, Quilmes" },
             { nombre: "telefono", tipo: "Numérico (máx. 20 dígitos)", requerido: false, ej: "01145678901" },
             { nombre: "email", tipo: "Texto (Email, máx. 100)", requerido: false, ej: "contacto@empresa.com" },
+            { nombre: "condicionComercial", tipo: "Texto (máx. 120)", requerido: false, ej: "Cuenta corriente a 30 días" },
             { nombre: "activo", tipo: "true/false o 1/0 (default: true)", requerido: false, ej: "true" },
             { nombre: "saldo", tipo: "Decimal con punto (default: 0.00)", requerido: false, ej: "0.00" },
         ],
@@ -79,6 +81,31 @@ const ESTRUCTURAS = {
             { nombre: "precioBase", tipo: "Decimal por kg (separador punto)", requerido: true, ej: "9800.00" },
         ],
     },
+    cobranzas: {
+        titulo: "Estructura de Archivo: Cobranzas",
+        descripcion:
+            "Se importan para revisión y no modifican saldos. Indicá el CUIT del cliente y, si está disponible, el número de factura. Sin factura, la cobranza queda como No identificada.",
+        nombreBase: "plantilla_cobranzas",
+        hojaExcel: "Cobranzas",
+        filasEjemplo: [
+            {
+                fecha: "2026-01-15",
+                montoInformado: 150000.0,
+                cuit: "30123456789",
+                numeroFactura: "A-0001-00001234",
+                medioPago: "Transferencia",
+                observaciones: "Pago parcial informado",
+            },
+        ],
+        columnas: [
+            { nombre: "fecha", tipo: "Fecha YYYY-MM-DD o DD/MM/YYYY", requerido: true, ej: "2026-01-15" },
+            { nombre: "montoInformado", tipo: "Decimal mayor a 0 (hasta 2 decimales)", requerido: true, ej: "150000.00" },
+            { nombre: "cuit", tipo: "Numérico (11 dígitos, cliente existente)", requerido: true, ej: "30123456789" },
+            { nombre: "numeroFactura", tipo: "Texto (máx. 20, factura existente)", requerido: false, ej: "A-0001-00001234" },
+            { nombre: "medioPago", tipo: "Transferencia / Efectivo / Cheque / Otro medio habilitado", requerido: true, ej: "Transferencia" },
+            { nombre: "observaciones", tipo: "Texto (máx. 200)", requerido: false, ej: "Pago parcial informado" },
+        ],
+    },
 };
 
 function autoFitColumns(rows) {
@@ -108,7 +135,10 @@ function ModalEstructuraContenido({ onClose, entidadActiva }) {
 
     const handleDescargarCSV = () => {
         const headers = Object.keys(info.filasEjemplo[0]);
-        const values = headers.map((h) => String(info.filasEjemplo[0][h] ?? ""));
+        const values = headers.map((h) => {
+            const value = String(info.filasEjemplo[0][h] ?? "");
+            return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+        });
         const csvContent = "\uFEFF" + headers.join(",") + "\n" + values.join(",") + "\n";
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);

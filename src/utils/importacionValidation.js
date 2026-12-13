@@ -1,18 +1,19 @@
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,30}$/;
 
-export const ENTIDADES_IMPORTACION = ["clientes", "usuarios", "productos"];
+export const ENTIDADES_IMPORTACION = ["clientes", "usuarios", "productos", "cobranzas"];
 
 const ETIQUETAS_ENTIDAD = {
   clientes: "Clientes",
   usuarios: "Usuarios",
   productos: "Productos",
+  cobranzas: "Cobranzas",
 };
 
 export const ESQUEMA_COLUMNAS = {
   clientes: {
     required: ["razonSocial", "cuit"],
-    optional: ["domicilio", "telefono", "email", "activo", "saldo"],
+    optional: ["domicilio", "telefono", "email", "condicionComercial", "activo", "saldo"],
     legacyAliases: ["direccion", "localidad", "provincia"],
   },
   usuarios: {
@@ -24,6 +25,11 @@ export const ESQUEMA_COLUMNAS = {
     required: ["nombre", "precioBase"],
     optional: ["rendimientoEsperado", "tiempoMaduracion"],
     legacyAliases: ["precioVenta"],
+  },
+  cobranzas: {
+    required: ["fecha", "montoInformado", "cuit", "medioPago"],
+    optional: ["numeroFactura", "observaciones"],
+    legacyAliases: [],
   },
 };
 
@@ -210,6 +216,49 @@ function parseInteger(raw, { required = false, min = null, max = null, defaultVa
   return { value: num };
 }
 
+function formatImportDate(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function parseImportDate(raw) {
+  if (raw instanceof Date) {
+    if (Number.isNaN(raw.getTime())) return { error: "La fecha no es válida." };
+    return {
+      value: formatImportDate(raw.getUTCFullYear(), raw.getUTCMonth() + 1, raw.getUTCDate()),
+    };
+  }
+
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    const days = Math.floor(raw);
+    const excelEpoch = Date.UTC(1899, 11, days < 60 ? 31 : 30);
+    const date = new Date(excelEpoch + days * 24 * 60 * 60 * 1000);
+    return {
+      value: formatImportDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()),
+    };
+  }
+
+  const value = normalizeString(raw);
+  let match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return { value: formatImportDate(Number(match[1]), Number(match[2]), Number(match[3])) };
+  }
+
+  match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (match) {
+    return { value: formatImportDate(Number(match[3]), Number(match[2]), Number(match[1])) };
+  }
+
+  return { error: "La fecha debe tener el formato YYYY-MM-DD o DD/MM/YYYY." };
+}
+
 function getFieldInsensitive(row, ...candidateNames) {
   const keys = Object.keys(row);
   for (const candidate of candidateNames) {
@@ -232,6 +281,7 @@ function validateClienteRows(rows) {
     const cuitRaw = normalizeString(getFieldInsensitive(row, "cuit")).replace(/[-\s]/g, "");
     const telefonoRaw = normalizeString(getFieldInsensitive(row, "telefono")).replace(/[-\s()+]/g, "");
     const emailRaw = normalizeString(getFieldInsensitive(row, "email")).toLowerCase();
+    const condicionComercial = normalizeString(getFieldInsensitive(row, "condicionComercial"));
 
     let domicilio = normalizeString(getFieldInsensitive(row, "domicilio"));
     if (!domicilio) {
@@ -287,6 +337,14 @@ function validateClienteRows(rows) {
       rowErrors.push({ fila, campo: "email", mensaje: "El correo electrónico no es válido." });
     }
 
+    if (condicionComercial && condicionComercial.length > 120) {
+      rowErrors.push({
+        fila,
+        campo: "condicionComercial",
+        mensaje: "La condición comercial no puede superar los 120 caracteres.",
+      });
+    }
+
     if (activoParsed.error) {
       rowErrors.push({ fila, campo: "activo", mensaje: activoParsed.error });
     }
@@ -308,6 +366,7 @@ function validateClienteRows(rows) {
         domicilio: domicilio || null,
         telefono: telefonoRaw || null,
         email: emailRaw || null,
+        condicionComercial: condicionComercial || null,
         activo: activoParsed.value,
         saldo: saldoParsed.value ?? 0,
       },
@@ -507,6 +566,93 @@ function validateProductoRows(rows) {
   return { validRows, errors };
 }
 
+function validateCobranzaRows(rows, { mediosPagoByNombre = new Map() } = {}) {
+  const errors = [];
+  const validRows = [];
+
+  rows.forEach((row, index) => {
+    const fila = index + 2;
+    const fechaParsed = parseImportDate(getFieldInsensitive(row, "fecha"));
+    const montoParsed = parseDecimal(getFieldInsensitive(row, "montoInformado"), {
+      required: true,
+      min: 0.01,
+      max: 99999999.99,
+      fieldName: "montoInformado",
+    });
+    const cuit = normalizeString(getFieldInsensitive(row, "cuit")).replace(/[-\s]/g, "");
+    const numeroFactura = normalizeString(getFieldInsensitive(row, "numeroFactura"));
+    const medioPago = normalizeString(getFieldInsensitive(row, "medioPago"));
+    const observaciones = normalizeString(getFieldInsensitive(row, "observaciones"));
+    const rowErrors = [];
+
+    if (fechaParsed.error || !fechaParsed.value) {
+      rowErrors.push({
+        fila,
+        campo: "fecha",
+        mensaje: fechaParsed.error || "La fecha no es válida.",
+      });
+    }
+    if (montoParsed.error) {
+      rowErrors.push({ fila, campo: "montoInformado", mensaje: montoParsed.error });
+    }
+    if (!/^\d{11}$/.test(cuit)) {
+      rowErrors.push({
+        fila,
+        campo: "cuit",
+        mensaje: "El CUIT debe tener exactamente 11 dígitos numéricos.",
+      });
+    }
+    if (numeroFactura.length > 20) {
+      rowErrors.push({
+        fila,
+        campo: "numeroFactura",
+        mensaje: "El número de factura no puede superar los 20 caracteres.",
+      });
+    }
+    if (!medioPago) {
+      rowErrors.push({ fila, campo: "medioPago", mensaje: "El medio de pago es obligatorio." });
+    } else if (medioPago.length > 30) {
+      rowErrors.push({
+        fila,
+        campo: "medioPago",
+        mensaje: "El medio de pago no puede superar los 30 caracteres.",
+      });
+    } else if (!mediosPagoByNombre.has(medioPago.toLowerCase())) {
+      rowErrors.push({
+        fila,
+        campo: "medioPago",
+        mensaje: `El medio de pago '${medioPago}' no está configurado en el sistema.`,
+      });
+    }
+    if (observaciones.length > 200) {
+      rowErrors.push({
+        fila,
+        campo: "observaciones",
+        mensaje: "Las observaciones no pueden superar los 200 caracteres.",
+      });
+    }
+
+    if (rowErrors.length > 0) {
+      errors.push(...rowErrors);
+      return;
+    }
+
+    validRows.push({
+      fila,
+      record: {
+        fecha: fechaParsed.value,
+        montoInformado: montoParsed.value,
+        cuit,
+        numeroFactura: numeroFactura || null,
+        idMedioPago: mediosPagoByNombre.get(medioPago.toLowerCase()),
+        observaciones: observaciones || null,
+      },
+    });
+  });
+
+  return { validRows, errors };
+}
+
 export function validateImportRows(entidad, rows, context = {}) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return {
@@ -540,6 +686,9 @@ export function validateImportRows(entidad, rows, context = {}) {
   }
   if (entidad === "productos") {
     return validateProductoRows(rows);
+  }
+  if (entidad === "cobranzas") {
+    return validateCobranzaRows(rows, context);
   }
 
   return {

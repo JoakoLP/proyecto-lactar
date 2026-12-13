@@ -6,7 +6,7 @@ import { ROLES } from "@/utils/permissions";
 
 export const dynamic = "force-dynamic";
 
-const CLIENTES_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
+const CLIENTES_READ_ROLES = [ROLES.ADMIN, ROLES.VENDEDOR];
 
 function parseClienteId(value) {
   if (!/^\d+$/.test(value)) return null;
@@ -21,7 +21,7 @@ async function getClienteId(context) {
 }
 
 export async function GET(request, context) {
-  const auth = await requireAuth(request, { roles: CLIENTES_ROLES });
+  const auth = await requireAuth(request, { roles: CLIENTES_READ_ROLES });
   if (auth.errorResponse) return auth.errorResponse;
 
   const idCliente = await getClienteId(context);
@@ -50,7 +50,7 @@ export async function GET(request, context) {
 }
 
 export async function PUT(request, context) {
-  const auth = await requireAuth(request, { roles: CLIENTES_ROLES });
+  const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
   if (auth.errorResponse) return auth.errorResponse;
 
   const idCliente = await getClienteId(context);
@@ -95,7 +95,7 @@ export async function PUT(request, context) {
 }
 
 export async function DELETE(request, context) {
-  const auth = await requireAuth(request, { roles: CLIENTES_ROLES });
+  const auth = await requireAuth(request, { roles: [ROLES.ADMIN] });
   if (auth.errorResponse) return auth.errorResponse;
 
   const idCliente = await getClienteId(context);
@@ -106,25 +106,19 @@ export async function DELETE(request, context) {
   try {
     const { data, error } = await supabase
       .from("cliente")
-      .delete()
+      .update({ activo: 0 })
       .eq("idCliente", idCliente)
-      .select("idCliente")
+      .select("idCliente, activo")
       .maybeSingle();
 
-    if (error?.code === "23503") {
-      return apiError(
-        "No se puede eliminar el cliente porque tiene pedidos asociados.",
-        409
-      );
-    }
     if (error) {
-      return apiError("No se pudo eliminar el cliente", 500, error.message);
+      return apiError("No se pudo desactivar el cliente", 500, error.message);
     }
     if (!data) {
       return apiError("No se encontró el cliente solicitado.", 404);
     }
 
-    return apiSuccess(data, "Cliente eliminado correctamente");
+    return apiSuccess(data, "Cliente desactivado correctamente");
   } catch (error) {
     return apiError("Error interno en el servidor", 500, error.message);
   }

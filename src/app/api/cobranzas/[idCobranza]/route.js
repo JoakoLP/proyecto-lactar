@@ -1,29 +1,15 @@
-import { supabase } from '@/services/supabase';
+import { getServiceSupabase, supabase } from '@/services/supabase';
 import { apiError, apiSuccess } from '@/utils/apiResponse';
 import { requireAuth } from '@/utils/authServer';
 import { addCobranzaBalances } from '@/utils/cobranzaBalances';
-import { validateCobranzaValidationPayload } from '@/utils/cobranzaValidation';
+import { COBRANZA_SELECT } from '@/utils/cobranzaSelect';
+import {
+    validateCobranzaActionPayload,
+    validateCobranzaValidationPayload,
+} from '@/utils/cobranzaValidation';
 import { ROLES } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
-
-const collectionFields = `
-    idCobranza,
-    fecha,
-    monto,
-    montoInformado,
-    montoValidado,
-    observaciones,
-    idCliente,
-    idVenta,
-    idMedioPago,
-    idEstadoCobranza,
-    idUsuario,
-    cliente:cliente(idCliente, razonSocial),
-    venta:venta(idVenta, numeroFactura, total),
-    medioPago:medio_pago(idMedioPago, nombre),
-    estado:estado_cobranza(idEstadoCobranza, nombre)
-`;
 
 function parseCobranzaId(value) {
     if (!/^\d+$/.test(value)) return null;
@@ -46,39 +32,55 @@ function databaseError(message, error) {
     return apiError(message, 500, error.message);
 }
 
-export async function GET(_request, context) {
-    const auth = await requireAuth(_request, { roles: [ROLES.ADMIN, ROLES.VENDEDOR] });
+function getPrivilegedSupabase() {
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        throw new Error('Falta configurar SUPABASE_SERVICE_ROLE_KEY en el servidor.');
+    }
+    return getServiceSupabase();
+}
+
+function rpcErrorResponse(error) {
+    const statusByCode = { P4001: 404, P4002: 409, P4003: 500 };
+    if (statusByCode[error.code]) return apiError(error.message, statusByCode[error.code]);
+    return databaseError('No se pudo actualizar la cobranza', error);
+}
+
+async function fetchCollectionWithBalances(idCobranza) {
+    const { data: rows, error } = await supabase
+        .from('cobranza')
+        .select(COBRANZA_SELECT)
+        .eq('idCobranza', idCobranza);
+    if (error) return { error };
+    if (!rows?.length) return { data: null };
+
+    const collection = rows[0];
+    if (collection.idVenta === null) {
+        return { data: addCobranzaBalances([collection])[0] };
+    }
+
+    const { data: saleRows, error: saleError } = await supabase
+        .from('cobranza')
+        .select(COBRANZA_SELECT)
+        .eq('idVenta', collection.idVenta);
+    if (saleError) return { error: saleError };
+    return {
+        data: addCobranzaBalances(saleRows)
+            .find((item) => item.idCobranza === idCobranza),
+    };
+}
+
+export async function GET(request, context) {
+    const auth = await requireAuth(request, { roles: [ROLES.ADMIN, ROLES.VENDEDOR] });
     if (auth.errorResponse) return auth.errorResponse;
 
     const idCobranza = await getCobranzaId(context);
-    if (!idCobranza) {
-        return apiError('El identificador de la cobranza no es válido.', 400);
-    }
+    if (!idCobranza) return apiError('El identificador de la cobranza no es válido.', 400);
 
     try {
-        const { data, error } = await supabase
-            .from('cobranza')
-            .select(collectionFields)
-            .eq('idCobranza', idCobranza)
-            .maybeSingle();
-
+        const { data, error } = await fetchCollectionWithBalances(idCobranza);
         if (error) return databaseError('Error al consultar la cobranza', error);
         if (!data) return apiError('No se encontró la cobranza solicitada.', 404);
-
-        if (data.idVenta === null) {
-            return apiSuccess(addCobranzaBalances([data])[0], 'Cobranza obtenida correctamente');
-        }
-
-        const { data: saleCollections, error: saleCollectionsError } = await supabase
-            .from('cobranza')
-            .select(collectionFields)
-            .eq('idVenta', data.idVenta);
-        if (saleCollectionsError) {
-            return databaseError('Error al consultar las cobranzas de la factura', saleCollectionsError);
-        }
-
-        const withBalances = addCobranzaBalances(saleCollections);
-        return apiSuccess(withBalances.find((collection) => collection.idCobranza === idCobranza), 'Cobranza obtenida correctamente');
+        return apiSuccess(data, 'Cobranza obtenida correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }
@@ -89,9 +91,7 @@ export async function PUT(request, context) {
     if (auth.errorResponse) return auth.errorResponse;
 
     const idCobranza = await getCobranzaId(context);
-    if (!idCobranza) {
-        return apiError('El identificador de la cobranza no es válido.', 400);
-    }
+    if (!idCobranza) return apiError('El identificador de la cobranza no es válido.', 400);
 
     let payload;
     try {
@@ -100,54 +100,40 @@ export async function PUT(request, context) {
         return apiError('El cuerpo de la solicitud debe ser JSON válido.', 400);
     }
 
-    const validation = validateCobranzaValidationPayload(payload);
+    const isAction = Object.prototype.hasOwnProperty.call(payload || {}, 'accion');
+    const validation = isAction
+        ? validateCobranzaActionPayload(payload)
+        : validateCobranzaValidationPayload(payload);
     if (validation.error) {
         return apiError(validation.error, 400, validation.details ?? null);
     }
 
+    let serviceSupabase;
     try {
-        const { error: reconcileError } = await supabase.rpc(
-            'conciliar_cobranza_transaccional',
-            {
+        serviceSupabase = getPrivilegedSupabase();
+    } catch (error) {
+        return apiError('Las operaciones de conciliación requieren configuración segura del servidor.', 503, error.message);
+    }
+
+    try {
+        const rpcResult = isAction
+            ? await serviceSupabase.rpc('gestionar_cobranza_transaccional', {
+                p_id_cobranza: idCobranza,
+                p_accion: validation.data.accion,
+                p_motivo: validation.data.motivo ?? null,
+                p_id_venta: validation.data.idVenta ?? null,
+            })
+            : await serviceSupabase.rpc('conciliar_cobranza_transaccional', {
                 p_id_cobranza: idCobranza,
                 p_monto_validado: validation.data.montoValidado,
-            }
-        );
+            });
 
-        if (reconcileError) {
-            const statusByCode = {
-                P4001: 404,
-                P4002: 409,
-                P4003: 500,
-            };
-            if (statusByCode[reconcileError.code]) {
-                return apiError(reconcileError.message, statusByCode[reconcileError.code]);
-            }
-            return databaseError('No se pudo conciliar la cobranza', reconcileError);
-        }
+        if (rpcResult.error) return rpcErrorResponse(rpcResult.error);
 
-        const { data: saleCollections, error: saleCollectionsError } = await supabase
-            .from('cobranza')
-            .select(collectionFields)
-            .eq('idCobranza', idCobranza);
-        if (saleCollectionsError) {
-            return databaseError('No se pudo consultar la cobranza conciliada', saleCollectionsError);
-        }
-
-        const collection = saleCollections[0];
-        if (!collection) return apiError('No se encontró la cobranza solicitada.', 404);
-
-        const { data: allSaleCollections, error: allCollectionsError } = await supabase
-            .from('cobranza')
-            .select(collectionFields)
-            .eq('idVenta', collection.idVenta);
-        if (allCollectionsError) {
-            return databaseError('Error al consultar las cobranzas actualizadas de la factura', allCollectionsError);
-        }
-
-        const updatedWithBalances = addCobranzaBalances(allSaleCollections)
-            .find((item) => item.idCobranza === idCobranza);
-        return apiSuccess(updatedWithBalances, 'Cobranza conciliada correctamente');
+        const { data, error } = await fetchCollectionWithBalances(idCobranza);
+        if (error) return databaseError('No se pudo consultar la cobranza actualizada', error);
+        if (!data) return apiError('No se encontró la cobranza solicitada.', 404);
+        return apiSuccess(data, isAction ? 'La gestión de la cobranza se guardó correctamente.' : 'Cobranza conciliada correctamente');
     } catch (error) {
         return apiError('Error interno en el servidor', 500, error.message);
     }
