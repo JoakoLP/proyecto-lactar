@@ -1,4 +1,5 @@
--- Confirma una venta y descuenta sus lotes en una sola transaccion.
+-- Confirma una venta, descuenta sus lotes y registra la deuda en cliente.saldo
+-- (un saldo negativo representa deuda) en una sola transaccion.
 -- Aplicar despues de crear las tablas y cargar los estados de pedido.
 
 CREATE OR REPLACE FUNCTION public.confirmar_venta_pedido_transaccional(
@@ -11,7 +12,11 @@ AS $$
 DECLARE
     v_estado_actual TEXT;
     v_id_estado_confirmado INT;
+    v_id_estado_lote_disponible INT;
+    v_id_estado_lote_agotado INT;
     v_total NUMERIC;
+    v_id_cliente INT;
+    v_saldo_cliente NUMERIC;
     v_lote RECORD;
     v_id_venta INT;
     v_numero_factura VARCHAR(20);
@@ -63,6 +68,23 @@ BEGIN
         RAISE EXCEPTION USING
             ERRCODE = 'P3006',
             MESSAGE = 'El estado Confirmado no está configurado.';
+    END IF;
+
+    SELECT estado."idEstadoLote"
+    INTO v_id_estado_lote_disponible
+    FROM public.estado_lote AS estado
+    WHERE estado."nombre" = 'Disponible';
+
+    SELECT estado."idEstadoLote"
+    INTO v_id_estado_lote_agotado
+    FROM public.estado_lote AS estado
+    WHERE estado."nombre" = 'Agotado';
+
+    IF v_id_estado_lote_disponible IS NULL
+       OR v_id_estado_lote_agotado IS NULL THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3006',
+            MESSAGE = 'Los estados de lote Disponible y Agotado no están configurados.';
     END IF;
 
     IF NOT EXISTS (
@@ -139,6 +161,29 @@ BEGIN
             MESSAGE = 'El total de la venta supera el máximo permitido.';
     END IF;
 
+    SELECT pedido."idCliente"
+    INTO v_id_cliente
+    FROM public.pedido AS pedido
+    WHERE pedido."idPedido" = p_id_pedido;
+
+    SELECT COALESCE(cliente."saldo", 0)
+    INTO v_saldo_cliente
+    FROM public.cliente AS cliente
+    WHERE cliente."idCliente" = v_id_cliente
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3006',
+            MESSAGE = 'No se encontró el cliente del pedido.';
+    END IF;
+
+    IF v_saldo_cliente - v_total < -99999999.99 THEN
+        RAISE EXCEPTION USING
+            ERRCODE = 'P3005',
+            MESSAGE = 'El saldo del cliente superaría el máximo permitido.';
+    END IF;
+
     FOR v_lote IN
         SELECT
             lote."codigoLote",
@@ -178,7 +223,13 @@ BEGIN
 
         UPDATE public.lote
         SET "kilosDisponibles" =
-            COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido
+            COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido,
+            "idEstadoLote" = CASE
+                WHEN COALESCE("kilosDisponibles", 0) - v_lote.kilos_del_pedido = 0
+                     AND "idEstadoLote" = v_id_estado_lote_disponible
+                THEN v_id_estado_lote_agotado
+                ELSE "idEstadoLote"
+            END
         WHERE "codigoLote" = v_lote."codigoLote";
     END LOOP;
 
@@ -201,6 +252,10 @@ BEGIN
         v_id_venta,
         v_fecha_venta,
         v_total;
+
+    UPDATE public.cliente
+    SET "saldo" = COALESCE("saldo", 0) - v_total
+    WHERE "idCliente" = v_id_cliente;
 
     UPDATE public.pedido
     SET "idEstadoPedido" = v_id_estado_confirmado
