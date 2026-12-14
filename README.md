@@ -61,7 +61,7 @@ El desarrollo está dividido estratégicamente para asegurar la integración cru
 | ----------------------- | ------------------------------------ | -------------------------------- | ----------- |
 | **Esperanza Franco**    | 🏭 Producción + Trazabilidad         | Componentes de formularios       | 100%        |
 | **Veliz Condori Ruben** | 📦 Stock + Pedidos/Ventas            | Tablas y filtros interactivos    | 100%        |
-| **Moritan Victoria**    | 👥 Clientes + Cobranzas              | Validaciones y manejo de errores | 91%         |
+| **Moritan Victoria**    | 👥 Clientes + Cobranzas              | Validaciones y manejo de errores | 100%        |
 | **Takara Joaquin**      | 📊 Usuarios + Reportes + Importación | Routing, permisos y layouts      | 95%         |
 
 ## 🚀 Fases de Desarrollo
