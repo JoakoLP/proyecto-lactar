@@ -509,8 +509,11 @@ function DetallePedido({ pedido, alCambiarEstado, actualizando }) {
         </p>
       )}
       <ul className="mt-4 divide-y divide-blue-200 text-sm text-slate-900">
-        {pedido.detalles.map((detalle) => (
-          <li key={detalle.producto} className="flex justify-between py-2">
+        {pedido.detalles.map((detalle, indice) => (
+          <li
+            key={`${detalle.idProducto}-${indice}`}
+            className="flex justify-between py-2"
+          >
             <span>
               {detalle.producto} · {detalle.kilos.toLocaleString("es-AR")} kg
             </span>

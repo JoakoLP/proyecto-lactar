@@ -5,11 +5,7 @@ import { ALL_ROLES } from "@/utils/permissions";
 
 export const dynamic = "force-dynamic";
 
-const ESTADOS_LOTE_VENDIBLES = [
-  "Disponible",
-  "Reservado parcial",
-  "Reservado total",
-];
+const ESTADOS_LOTE_VENDIBLES = ["Disponible"];
 const ESTADOS_PEDIDO_CON_RESERVA = [
   "Pendiente",
   "En preparación",
